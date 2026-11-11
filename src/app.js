@@ -56,8 +56,8 @@ if (process.env.HERMES_WEBHOOK_SECRET) {
     );
 }
 
-// Habilitando o uso de json pelo express
-app.use(express.json());
+// Habilitando o uso de json pelo express (limite de 1MB para suportar lotes de sincronização offline)
+app.use(express.json({ limit: '1mb' }));
 
 // Habilitando o uso de arquivos pelo express usando diretório temporário em disco (evita RAM OOM DoS)
 app.use(expressFileUpload({
@@ -68,7 +68,7 @@ app.use(expressFileUpload({
 }));
 
 // Habilitando o uso de urlencoded pelo express
-app.use(express.urlencoded({ extended: true }));
+app.use(express.urlencoded({ extended: true, limit: '1mb' }));
 
 // Servindo arquivos estáticos da pasta public
 app.use('/public', express.static('public'));
