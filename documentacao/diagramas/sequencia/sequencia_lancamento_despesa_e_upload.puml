@@ -5,7 +5,7 @@ skinparam roundCorner 8
 skinparam shadowing false
 skinparam sequenceMessageAlign center
 
-title **Diagrama de Sequência UML: Lançamento de Despesa com Polimorfismo e Upload de Comprovante (RotaRDV)**
+title **Diagrama de Sequência UML: Lançamento de Despesa com Discriminators e Upload de Comprovante (RotaRDV)**
 
 actor "Motorista Rodoviário" as User #LightGreen
 participant "App Mobile Flutter\n(Câmera & IsarDB)" as Mobile #LightBlue
@@ -16,7 +16,7 @@ participant "Sharp & DOMPurify\n(Optimizer Pipeline)" as Optimizer #Wheat
 participant "Garage S3 Storage\n(Object Storage)" as S3 #PeachPuff
 participant "MongoDB\n(Coleção: despesas)" as Mongo #PeachPuff
 
-== Etapa 1: Registro da Despesa Polimórfica (JSON) ==
+== Etapa 1: Registro da Despesa com Discriminator (JSON) ==
 
 User -> Mobile: Preenche Tipo (ex: ABASTECIMENTO), Valor, Data, Litros e KM Atual
 activate Mobile

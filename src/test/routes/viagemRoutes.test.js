@@ -350,5 +350,42 @@ describe('Rotas de Viagens (viagemRoutes)', () => {
             expect(deleteAdminRes.status).toBe(200);
             expect(await Viagem.findById(viagem._id)).toBeNull();
         });
+
+        it('deve impedir que motorista altere campos de abertura (origem, destino, km_inicial) via PATCH, mas permitir ao gestor e admin', async () => {
+            const empresaId = new mongoose.Types.ObjectId();
+            const motorista = await criarUsuario({ role: 'motorista', empresa_id: empresaId });
+            const gestor = await criarUsuario({ role: 'gestor', empresa_id: empresaId });
+            const viagem = await criarViagem({
+                usuario_id: motorista._id,
+                empresa_id: empresaId,
+                km_inicial: 50000,
+                status: 'em_andamento',
+            });
+
+            // Motorista tenta alterar km_inicial e origem enquanto em_andamento -> 403
+            autenticarComo(motorista);
+            const patchMotoristaRes = await request(app)
+                .patch(`/viagens/${viagem._id}`)
+                .send({
+                    km_inicial: 40000,
+                    origem: { cidade: 'Manaus', estado: 'AM' },
+                });
+
+            expect(patchMotoristaRes.status).toBe(403);
+            expect(patchMotoristaRes.body.message).toContain('dados de abertura');
+
+            // Gestor da mesma empresa altera origem e km_inicial -> 200
+            autenticarComo(gestor);
+            const patchGestorRes = await request(app)
+                .patch(`/viagens/${viagem._id}`)
+                .send({
+                    km_inicial: 50100,
+                    origem: { cidade: 'Porto Velho', estado: 'RO' },
+                });
+
+            expect(patchGestorRes.status).toBe(200);
+            expect(patchGestorRes.body.data.km_inicial).toBe(50100);
+            expect(patchGestorRes.body.data.origem.cidade).toBe('Porto Velho');
+        });
     });
 });

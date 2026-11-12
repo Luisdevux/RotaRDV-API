@@ -54,7 +54,7 @@ tcc-despesas-api/documentacao/diagramas/
 ### Categoria A: Diagramas Estruturais (Estáticos)
 
 1. **Diagrama de Classes (`classe/`):**
-   - **Domínio:** Modela os esquemas Mongoose, herança polimórfica com discriminators na coleção `despesas` (`ABASTECIMENTO`, `ALIMENTACAO`, `MANUTENCAO`, `PEDAGIO`, `OUTROS`), snapshots imutáveis (`usuario_snapshot` e `veiculo_snapshot`), e controle de múltiplos reboques e placas.
+   - **Domínio:** Modela os esquemas Mongoose, herança em coleção única (Single Collection Inheritance) com discriminators na coleção `despesas` (`ABASTECIMENTO`, `ALIMENTACAO`, `MANUTENCAO`, `PEDAGIO`, `OUTROS`), snapshots imutáveis (`usuario_snapshot` e `veiculo_snapshot`), e controle de múltiplos reboques e placas.
    - **Arquitetura API:** Modela a divisão de responsabilidades da API Express 5.2 (`Routes` -> `Middlewares` -> `Controllers` -> `Services` -> `Repositories` -> `Helpers`).
    - **Mobile Flutter:** Modela a arquitetura reativa offline-first do app móvel com coleções Isar (`ViagemCollection`, `DespesaCollection`), `SyncService`, `StorageCleanerService` `DioClient` (`package:dio` com `QueuedInterceptor`) e ViewModels MVVM via `Provider`.
 
@@ -87,7 +87,7 @@ tcc-despesas-api/documentacao/diagramas/
 6. **Diagramas de Sequência (`sequencia/`):**
    - **Autenticação e Refresh:** Interceptor Dio pausando requisições ao receber HTTP 401, renovando via `POST /refresh` com `_tokenDio` isolado e reexecutando a chamada original de forma imperceptível para o motorista.
    - **Ciclo de Vida da Viagem:** Validação de odômetro mínimo contra retrocesso, bloqueio de condutor/veículo ocupado, geração de snapshots imutáveis, encerramento com `km_final > km_inicial` e cálculo dinâmico via pipeline `$aggregate`.
-   - **Lançamento de Despesa e Upload:** Persistência dos campos polimórficos de Discriminator, validação temporal (`data >= data_inicio`), compressão via Sharp mozjpeg 80%, sanitização SVG anti-XSS via DOMPurify e envio ao Garage S3.
+   - **Lançamento de Despesa e Upload:** Persistência dos campos especializados por Discriminator, validação temporal (`data >= data_inicio`), compressão via Sharp mozjpeg 80%, sanitização SVG anti-XSS via DOMPurify e envio ao Garage S3.
    - **Sincronização Offline-First:** Push em lote com `bulkWrite({ ordered: false })`, tratamento de `is_deleted`, upload individual de comprovantes físicos com auto-recovery (`resolverOuRecuperarFotoLocal`), Pull delta via `updatedAfter` e exclusão periódica de fotos locais > 15 dias.
 
 7. **Diagramas de Atividades (`atividades/`):**

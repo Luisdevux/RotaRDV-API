@@ -48,7 +48,7 @@ O modelo de dados implementa o padrão de congelamento histórico para mitigar o
 - **`UsuarioSnapshot`:** Armazena `{ nome, email }` do condutor no momento exato em que a viagem é iniciada.
 - **`VeiculoSnapshot`:** Armazena `{ placa, modelo, reboque: { modelo, placas } }` no momento da abertura da viagem.
 
-### 2.2. Polimorfismo e Mongoose Discriminators na Coleção `despesas`
+### 2.2. Mongoose Discriminators e Herança em Coleção Única na Coleção `despesas`
 A coleção `despesas` utiliza herança de schema através do parâmetro `discriminatorKey: "tipo"`:
 1. **Schema Base (`Despesa`):**
    - Atributos universais: `_id` (UUID v4), `viagem_id` (UUID v4), `tipo` (Enum), `valor_total`, `data`, `local`, `descricao`, `foto_anexo` (URL do Garage S3).

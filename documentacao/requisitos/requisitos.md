@@ -61,11 +61,12 @@ Os Requisitos Funcionais descrevem **o que o sistema faz**, mapeando as regras d
 | **RF-23** | Na abertura da viagem, a API deve **gerar Snapshots Imutáveis** dos dados do motorista (`usuario_snapshot`) e do veículo completo com reboques (`veiculo_snapshot`), congelando o histórico contra alterações cadastrais futuras. | *Sistema* | ![Alta](https://img.shields.io/badge/Alta-red?style=flat-square) |
 | **RF-24** | A API deve impedir que um motorista inicie uma nova viagem caso já possua outra viagem com status `em_andamento` no sistema. | *Sistema* | ![Alta](https://img.shields.io/badge/Alta-red?style=flat-square) |
 | **RF-25** | O motorista e a transportadora podem acompanhar o ciclo de vida da viagem pelos status: `em_andamento`, `concluída` e `cancelada`. | *Motorista / Admin / Gestor* | ![Alta](https://img.shields.io/badge/Alta-red?style=flat-square) |
+| **RF-25B** | O sistema deve assegurar a **Imutabilidade dos Dados de Abertura para Motoristas**: em viagens em andamento (`PATCH /viagens/:id`), o motorista só pode alterar dados de encerramento (`status`, `km_final`, `data_fim`, `descricao`). Dados de abertura (`origem`, `destino`, `km_inicial`, `data_inicio`, `veiculo_id`) e snapshots são imutáveis após o início da rota para o condutor, sendo editáveis unicamente por gestores e administradores da transportadora. Viagens concluídas ou canceladas não podem ser reabertas pelo motorista. | *Sistema / Motorista / Gestor / Admin* | ![Alta](https://img.shields.io/badge/Alta-red?style=flat-square) |
 | **RF-26** | Na consulta da viagem (`GET /viagens/:id`), a API deve calcular e injetar em tempo real um **Resumo Financeiro Dinâmico** (`resumo_financeiro`), contendo: total geral de gastos, subtotais por categoria (`ABASTECIMENTO`, `ALIMENTACAO`, `MANUTENCAO`, `PEDAGIO`, `OUTROS`), km percorrido total, litros totais abastecidos e média de consumo calculada (km/l). | *Sistema* | ![Alta](https://img.shields.io/badge/Alta-red?style=flat-square) |
 
 ---
 
-### 🧾 5. Gestão de Despesas (Polimorfismo & Discriminators)
+### 🧾 5. Gestão de Despesas (Categorização & Discriminators)
 | ID | Descrição do Requisito | Atores Envolvidos | Prioridade |
 |:---:|---|:---:|:---:|
 | **RF-27** | O sistema deve permitir o lançamento de despesas atreladas exclusivamente a viagens com status `em_andamento`. | *Motorista* | ![Alta](https://img.shields.io/badge/Alta-red?style=flat-square) |
@@ -83,7 +84,7 @@ Os Requisitos Funcionais descrevem **o que o sistema faz**, mapeando as regras d
 ### 🔄 6. Sincronização Bidirecional Offline-First (Sync Engine)
 | ID | Descrição do Requisito | Atores Envolvidos | Prioridade |
 |:---:|---|:---:|:---:|
-| **RF-31** | **Push Sync (`POST /sync/push`):** O sistema deve processar em lote (batch) arrays de viagens e despesas enviadas pelo aplicativo móvel, aplicando operações de **Upsert** (`bulkWrite` não ordenado) e exclusões lógicas (`is_deleted: true`), garantindo idempotência total baseada em identificadores **UUID v4**. | *Motorista / Sistema* | ![Alta](https://img.shields.io/badge/Alta-red?style=flat-square) |
+| **RF-31** | **Push Sync (`POST /sync/push`):** O sistema deve processar em lote (batch) arrays de viagens e despesas enviadas pelo aplicativo móvel com suporte a payloads de até 1MB (`express.json({ limit: '1mb' })`), aplicando operações de **Upsert** (`bulkWrite` não ordenado) e exclusões lógicas (`is_deleted: true`), garantindo idempotência total baseada em identificadores **UUID v4**. Os dados de abertura e snapshots de viagens já existentes no banco são protegidos via `$setOnInsert`, permitindo ao condutor apenas registrar o encerramento da viagem. | *Motorista / Sistema* | ![Alta](https://img.shields.io/badge/Alta-red?style=flat-square) |
 | **RF-32** | **Pull / Delta Sync (`GET /sync/pull`):** O sistema deve fornecer endpoint de sincronização incremental recebendo o parâmetro `updatedAfter`, retornando unicamente viagens e despesas criadas ou modificadas após o timestamp informado. | *Motorista / Sistema* | ![Alta](https://img.shields.io/badge/Alta-red?style=flat-square) |
 
 ---

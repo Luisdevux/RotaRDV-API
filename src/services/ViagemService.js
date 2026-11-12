@@ -279,7 +279,9 @@ class ViagemService {
                 try {
                     await ValidationHelper.validarAcessoEmpresaAdmin(this.empresaRepository, usuarioLogado, viagem.empresa_id);
                     isAdminDestaEmpresa = true;
-                } catch (_) {}
+                } catch {
+                    isAdminDestaEmpresa = false;
+                }
             }
             const temAcessoAViagem = isMotoristaDestaViagem || isAdminDestaEmpresa;
 
@@ -414,12 +416,10 @@ class ViagemService {
 
         if (data && data.status === 'concluída' && data.km_final) {
             const veiculoId = data.veiculo_id?._id || data.veiculo_id || parsedData.veiculo_id;
-            if (veiculoId) {
-                try {
-                    await this.veiculoRepository.modelVeiculo.findByIdAndUpdate(veiculoId, {
-                        $max: { km_atual: Number(data.km_final) }
-                    });
-                } catch (_) {}
+            if (veiculoId && mongoose.Types.ObjectId.isValid(veiculoId)) {
+                await this.veiculoRepository.modelVeiculo.findByIdAndUpdate(veiculoId, {
+                    $max: { km_atual: Number(data.km_final) }
+                });
             }
         }
 
@@ -431,16 +431,24 @@ class ViagemService {
         const viagemOriginal = await ValidationHelper.ensureExists(await this.repository.buscarPorID(id), 'Viagem');
 
         const isMotoristaDestaViagem = String(viagemOriginal.usuario_id._id || viagemOriginal.usuario_id) === String(usuarioLogado._id);
-        const isAdmin = Boolean(usuarioLogado?.role === 'admin' || usuarioLogado?.role === 'superAdmin');
+        const isSuperAdmin = usuarioLogado?.role === 'superAdmin';
+        const isAdmin = Boolean(usuarioLogado?.role === 'admin' || isSuperAdmin);
+        const isGestorDestaEmpresa = Boolean(
+            usuarioLogado?.role === 'gestor' &&
+            viagemOriginal.empresa_id &&
+            String(usuarioLogado.empresa_id) === String(viagemOriginal.empresa_id)
+        );
 
         let isAdminDestaEmpresa = false;
-        if (isAdmin && usuarioLogado?.role !== 'superAdmin' && viagemOriginal.empresa_id) {
+        if (isAdmin && !isSuperAdmin && viagemOriginal.empresa_id) {
             try {
                 await ValidationHelper.validarAcessoEmpresaAdmin(this.empresaRepository, usuarioLogado, viagemOriginal.empresa_id);
                 isAdminDestaEmpresa = true;
-            } catch (_) {}
+            } catch {
+                isAdminDestaEmpresa = false;
+            }
         }
-        const podeAtualizarViagem = isMotoristaDestaViagem || isAdminDestaEmpresa;
+        const podeAtualizarViagem = isMotoristaDestaViagem || isAdminDestaEmpresa || isGestorDestaEmpresa;
 
         ensurePermission({
             usuarioLogado,
@@ -450,15 +458,50 @@ class ViagemService {
             customMessage: 'Você não tem permissão para atualizar esta viagem.',
         });
 
-        // Impedir alteração em viagens já finalizadas/canceladas por usuários sem privilégio administrativo
-        const podeReabrirOuEditarFinalizada = Boolean(isAdmin || usuarioLogado?.isAdmin);
-        if (viagemOriginal.status !== 'em_andamento' && !podeReabrirOuEditarFinalizada) {
-            throw new CustomError({
-                statusCode: HttpStatusCodes.BAD_REQUEST.code,
-                errorType: 'businessRuleError',
-                field: 'status',
-                customMessage: `Esta viagem já está com status '${viagemOriginal.status}' e não pode mais ser alterada.`,
-            });
+        // Gestores, administradores da empresa e superAdmin podem editar qualquer campo (inclusive viagens finalizadas)
+        const temPrivilegioGestao = Boolean(
+            isSuperAdmin ||
+            isAdminDestaEmpresa ||
+            isGestorDestaEmpresa ||
+            (isAdmin && !viagemOriginal.empresa_id) ||
+            usuarioLogado?.isAdmin
+        );
+
+        if (!temPrivilegioGestao) {
+            if (viagemOriginal.status !== 'em_andamento') {
+                throw new CustomError({
+                    statusCode: HttpStatusCodes.BAD_REQUEST.code,
+                    errorType: 'businessRuleError',
+                    field: 'status',
+                    customMessage: `Esta viagem já está com status '${viagemOriginal.status}' e não pode mais ser alterada.`,
+                });
+            }
+
+            // Motorista só pode enviar os campos de fechamento (status, km_final, data_fim, descricao)
+            const camposImutaveisMotorista = [
+                'origem',
+                'destino',
+                'km_inicial',
+                'data_inicio',
+                'veiculo_id',
+                'usuario_id',
+                'empresa_id',
+                'veiculo_snapshot',
+                'usuario_snapshot',
+            ];
+            const corpoBruto = req?.body || {};
+            const campoProibido = camposImutaveisMotorista.find(
+                (campo) => parsedData[campo] !== undefined || corpoBruto[campo] !== undefined
+            );
+
+            if (campoProibido) {
+                throw new CustomError({
+                    statusCode: HttpStatusCodes.FORBIDDEN.code,
+                    errorType: 'permissionError',
+                    field: campoProibido,
+                    customMessage: 'Motoristas não possuem permissão para alterar os dados de abertura ou snapshots da viagem. Apenas o encerramento (status e KM final) é permitido.',
+                });
+            }
         }
 
         if (parsedData.status === 'concluida') {
@@ -500,12 +543,10 @@ class ViagemService {
 
         if (data && data.status === 'concluída' && data.km_final) {
             const veiculoId = data.veiculo_id?._id || data.veiculo_id || viagemOriginal?.veiculo_id?._id || viagemOriginal?.veiculo_id;
-            if (veiculoId) {
-                try {
-                    await this.veiculoRepository.modelVeiculo.findByIdAndUpdate(veiculoId, {
-                        $max: { km_atual: Number(data.km_final) }
-                    });
-                } catch (_) {}
+            if (veiculoId && mongoose.Types.ObjectId.isValid(veiculoId)) {
+                await this.veiculoRepository.modelVeiculo.findByIdAndUpdate(veiculoId, {
+                    $max: { km_atual: Number(data.km_final) }
+                });
             }
         }
 
@@ -524,7 +565,9 @@ class ViagemService {
             try {
                 await ValidationHelper.validarAcessoEmpresaAdmin(this.empresaRepository, usuarioLogado, viagem.empresa_id);
                 isAdminDestaEmpresa = true;
-            } catch (_) {}
+            } catch {
+                isAdminDestaEmpresa = false;
+            }
         }
 
         ensurePermission({

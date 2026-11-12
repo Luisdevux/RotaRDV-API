@@ -105,9 +105,11 @@ Permite ao aplicativo móvel enviar em lote todas as alterações locais (inser�
     ]
   }
   ```
-* **Execução em Lote (`bulkWrite`):**
+* **Execução em Lote (`bulkWrite`) e Segurança Operacional:**
+  * **Dimensionamento:** O servidor Express possui limite configurado em `1MB` (`express.json({ limit: '1mb' })`), acomodando com folga lotes volumosos de sincronização acumulados durante longas viagens sem sinal.
   * Para viagens e despesas com `is_deleted === true`, executa `deleteOne` filtrando pelo `_id` e garantindo o vínculo de ownership com o usuário logado.
-  * Para novos registros ou edições, executa `updateOne` com `{ upsert: true }` e define o `usuario_id` do usuário autenticado.
+  * **Imutabilidade de Abertura:** Para viagens já cadastradas, o motorista só tem permissão de encerrar a rota. A API separa estritamente os campos: dados de abertura e snapshots são protegidos com `$setOnInsert`, e apenas campos de fechamento (`status`, `km_final`, `data_fim`, `descricao`) são atualizados via `$set`. Tentativas de adulterar `km_inicial`, `origem`, `destino` ou `veiculo_id` são barradas e registradas no array `rejeitados`.
+  * Para novas viagens e despesas, executa `updateOne` com `{ upsert: true }` garantindo o preenchimento de snapshots e `usuario_id` autenticado.
   * Utiliza `{ ordered: false }` para que eventuais falhas em um registro não bloqueiem o restante do lote.
 * **Resposta:**
   ```json

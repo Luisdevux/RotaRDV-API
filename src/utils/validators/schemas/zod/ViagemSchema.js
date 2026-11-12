@@ -72,7 +72,22 @@ const ViagemSchema = ViagemBaseSchema.refine((data) => {
     path: ["km_final"],
 });
 
-const ViagemUpdateSchema = ViagemBaseSchema.partial().refine((data) => {
+const ViagemUpdateBaseSchema = z.object({
+    _id: z.string().uuid('UUID inválido.').optional(),
+    usuario_id: objectIdSchema.optional(),
+    veiculo_id: objectIdSchema.optional(),
+    empresa_id: objectIdSchema.optional(),
+    origem: LocalSchema.optional(),
+    destino: LocalSchema.optional(),
+    data_inicio: DateFlexible.optional(),
+    data_fim: DateFlexible.nullable().optional(),
+    km_inicial: z.number().min(0, 'KM inicial não pode ser negativo.').optional(),
+    km_final: z.number().min(0, 'KM final não pode ser negativo.').nullable().optional(),
+    descricao: z.string().optional(),
+    status: StatusViagemSchema.optional(),
+});
+
+const ViagemUpdateSchema = ViagemUpdateBaseSchema.refine((data) => {
     if (data.data_inicio && data.data_fim) {
         return new Date(data.data_fim) >= new Date(data.data_inicio);
     }

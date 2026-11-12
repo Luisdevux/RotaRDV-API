@@ -6,7 +6,7 @@ skinparam roundCorner 8
 skinparam shadowing false
 skinparam linetype ortho
 
-title **Figura 2 - Diagrama de Classes Focado: Modelagem de Viagens e Despesas Polimórficas (RotaRDV)**
+title **Figura 2 - Diagrama de Classes Focado: Modelagem de Viagens e Despesas por Categorias com Discriminators (RotaRDV)**
 
 enum StatusViagem {
   em_andamento

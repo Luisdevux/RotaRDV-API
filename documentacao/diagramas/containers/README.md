@@ -29,7 +29,7 @@ O **Diagrama de Containers** do modelo **C4 (C4 Model for Software Architecture)
 
 5. **Banco de Dados de Aplicação (`mongodb`):**
    - **Tecnologia:** MongoDB 7.0 (StatefulSet K3s no namespace `rotardv-prod` com volume persistente local-path de 20GB SSD).
-   - **Responsabilidade:** Armazenamento transacional e flexível de usuários, transportadoras, veículos, viagens com snapshots imutáveis e despesas polimórficas (Mongoose Discriminators).
+   - **Responsabilidade:** Armazenamento transacional e flexível de usuários, transportadoras, veículos, viagens com snapshots imutáveis e despesas categorizadas em coleção única (Mongoose Discriminators).
    - **Protocolo:** MongoDB Wire Protocol (Porta 27017).
 
 6. **Object Storage Nuvem (`garage_s3`):**
