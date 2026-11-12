@@ -4,7 +4,7 @@
 
 **API RESTful para Gestão Operacional e Financeira de Frotas Rodoviárias.**
 
-Permite registrar viagens, gerenciar frotas e motoristas, lançar despesas polimórficas detalhadas com anexos em S3 e realizar **sincronização bidirecional resiliente sob o paradigma Offline-First**.
+Permite registrar viagens, gerenciar frotas e motoristas, lançar despesas detalhadas por categoria com anexos em S3 e realizar **sincronização bidirecional resiliente sob o paradigma Offline-First**.
 
 ![Node.js](https://img.shields.io/badge/Node.js-22+-339933?style=for-the-badge&logo=node.js&logoColor=white)
 ![Express](https://img.shields.io/badge/Express-5.2-000000?style=for-the-badge&logo=express&logoColor=white)
@@ -138,7 +138,7 @@ tcc-despesas-api/
     │
     ├── 💼 services/                      # Regras de negócio e casos de uso
     │   ├── AuthService.js                # Autenticação, OAuth2, senhas e email
-    │   ├── DespesaService.js             # Lançamento polimórfico e validações operacionais
+    │   ├── DespesaService.js             # Lançamento especializado por categoria e validações operacionais
     │   ├── EmpresaService.js             # Regras de governança de empresas, frota e motoristas
     │   ├── SyncService.js                # Motor de reconciliação em lote (bulkWrite)
     │   ├── UploadService.js              # Otimização Sharp, SVG sanitizer e retry S3
@@ -160,7 +160,7 @@ tcc-despesas-api/
     │   ├── Usuario.js                    # Modelo de usuário com credenciais e status
     │   ├── Veiculo.js                    # Modelo de veículo e conjunto de reboques
     │   ├── Viagem.js                     # Modelo de viagem com snapshots imutáveis (UUID)
-    │   ├── Despesa.js                    # Modelo base polimórfico de despesa (UUID)
+    │   ├── Despesa.js                    # Modelo base de despesa com discriminators (UUID)
     │   ├── DespesaAbastecimento.js       # Discriminator ABASTECIMENTO (litros, KM, combustível)
     │   ├── DespesaAlimentacao.js         # Discriminator ALIMENTACAO (tipo de refeição)
     │   ├── DespesaManutencao.js          # Discriminator MANUTENCAO (oficina mecânica)
@@ -187,7 +187,7 @@ tcc-despesas-api/
     │   ├── seedsUsuario.js               # Injeção de usuários admin e motoristas padrão
     │   ├── seedsVeiculo.js               # Injeção de caminhões e carretas
     │   ├── seedsViagem.js                # Injeção de viagens de teste
-    │   └── seedsDespesa.js               # Injeção de despesas polimórficas de teste
+    │   └── seedsDespesa.js               # Injeção de despesas categorizadas de teste
     │
     ├── 📚 docs/                          # Especificação OpenAPI / Swagger UI
     │   ├── config/head.js                # Metadados e configuração do Swagger
@@ -359,7 +359,7 @@ graph TD
     style I fill:#e8eaf6,stroke:#303f9f
 ```
 
-### Modelagem Polimórfica de Despesas (Single Collection Inheritance)
+### Modelagem de Despesas por Categoria (Single Collection Inheritance com Mongoose Discriminators)
 
 Para viabilizar consultas unificadas de despesas por viagem sem degradação de desempenho por múltiplos *joins*, a API adota **Mongoose Discriminators** na coleção `despesas`:
 
@@ -378,9 +378,10 @@ O sistema foi arquitetado para operar em cenários de conectividade instável ou
 
 1. **Geração Distribuída de Identificadores (UUID v4):** Tanto as viagens quanto as despesas têm seus identificadores `_id` gerados como strings UUID v4 no aplicativo móvel. Isso garante que múltiplos registros criados offline nunca gerem conflito de chave primária ao sincronizar.
 2. **Push Sync em Lote (`POST /sync/push`):**
-   * Processa arrays de `viagens` e `despesas` em uma única requisição.
+   * Processa arrays de `viagens` e `despesas` em uma única requisição com suporte a payloads de até **1MB** (`express.json({ limit: '1mb' })`).
    * Utiliza a operação `bulkWrite` do MongoDB com `{ ordered: false }` para que falhas pontuais não interrompam os demais registros.
    * Realiza **Upsert** automático (criação se novo, atualização se existente) e **Deleção Lógica** quando o registro contém `is_deleted: true`.
+   * **Imutabilidade Operacional:** Para viagens já registradas, o motorista só tem permissão para enviar campos de fechamento (`status`, `km_final`, `data_fim`, `descricao` via `$set`). Dados de abertura e snapshots são protegidos com `$setOnInsert`. Tentativas de alterar abertura ou viagens concluídas são rejeitadas.
    * Aplica travas rígidas de **Ownership**: o motorista só sincroniza registros vinculados à sua própria conta.
 3. **Pull / Delta Sync Incremental (`GET /sync/pull?updatedAfter=...`):**
    * O aplicativo envia o timestamp da última sincronização bem-sucedida.
@@ -456,7 +457,7 @@ O sistema foi arquitetado para operar em cenários de conectividade instável ou
 | `GET` | `/viagens` | Sim | Dono / Gestor / Admin / SuperAdmin | Lista viagens com paginação (até 1000 ou `todos=true`) e filtros (`status`, `veiculo_id`, `empresa_id`, período) |
 | `GET` | `/viagens/:id` | Sim | Dono / Gestor / Admin / SuperAdmin | Detalhes da viagem com injeção do **Resumo Financeiro** |
 | `POST` | `/viagens` | Sim | Dono / Gestor / Admin / SuperAdmin | Inicia nova viagem e grava snapshots imutáveis |
-| `PATCH` | `/viagens/:id` | Sim | Dono / Gestor / Admin / SuperAdmin | Atualiza dados ou encerra a viagem (`concluída`) |
+| `PATCH` | `/viagens/:id` | Sim | Dono / Gestor / Admin / SuperAdmin | Atualiza ou encerra a viagem (motorista apenas encerra; gestor/admin edita dados estruturais) |
 | `DELETE` | `/viagens/:id` | Sim | Dono / Gestor / Admin / SuperAdmin | Remove o registro da viagem |
 
 ### 🧾 6. Gestão de Despesas (`/despesas`)
@@ -465,7 +466,7 @@ O sistema foi arquitetado para operar em cenários de conectividade instável ou
 | :---: | :--- | :---: | :---: | :--- |
 | `GET` | `/despesas` | Sim | Dono / Gestor / Admin / SuperAdmin | Lista despesas com paginação (até 1000), exportação completa (`todos=true` / `limite=0`) e filtros (`viagem_id`, `empresa_id`, `tipo`, período) |
 | `GET` | `/despesas/:id` | Sim | Dono / Gestor / Admin / SuperAdmin | Consulta os detalhes de uma despesa específica |
-| `POST` | `/despesas` | Sim | Dono / Gestor / Admin / SuperAdmin | Lança despesa polimórfica em viagem em andamento |
+| `POST` | `/despesas` | Sim | Dono / Gestor / Admin / SuperAdmin | Lança despesa especializada em viagem em andamento |
 | `DELETE` | `/despesas/:id` | Sim | Dono / Gestor / Admin / SuperAdmin | Remove despesa de viagem em andamento |
 | `POST` | `/despesas/:id/foto` | Sim | Dono / Gestor / Admin / SuperAdmin | Anexa foto/comprovante fiscal da despesa no bucket S3 |
 | `DELETE` | `/despesas/:id/foto` | Sim | Dono / Gestor / Admin / SuperAdmin | Remove comprovante fiscal da despesa |

@@ -15,7 +15,9 @@ const syncRoutes = {
                 - Consolida (upsert/delete) os dados no banco de dados da nuvem.
 
             + Regras de Negócio:
+                - Dimensionamento de Carga: Suporta lotes volumosos de sincronização de até 1MB configurados no servidor.
                 - Resolução de Conflitos: Atualiza os registros no banco com base no UUID gerado offline. Se não existir, cria.
+                - Imutabilidade de Viagens para Motoristas: Para viagens já cadastradas, o motorista só pode enviar campos de fechamento (status, km_final, data_fim, descricao via $set); dados de abertura e snapshots são protegidos com $setOnInsert. Tentativas de alterar abertura ou viagens concluídas são rejeitadas.
                 - Deleções: Entidades com a marcação de 'deletado' no payload são removidas do banco na nuvem.
                 - Isolamento de Dados: Os dados salvos são automaticamente associados ao usuário dono do token.
 

@@ -94,18 +94,18 @@ Acompanhamento do que o projeto já atende de regra de arquitetura real pronta p
 - [x] `POST /viagens`: Criação de viagem com geração automática de **Snapshots Imutáveis** de motorista (`usuario_snapshot`) e veículo (`veiculo_snapshot`), garantindo consistência histórica.
 - [x] Trava de consistência de estado: Bloqueio automático de criação de nova viagem se o motorista já possuir uma viagem com status `em_andamento`.
 - [x] `GET /viagens` e `GET /viagens/:id`: Listagem paginada e consulta detalhada com injeção em tempo real de **Resumo Financeiro Dinâmico** (`total_geral`, `por_categoria`, métricas de `km_percorrido`, `total_litros` e `media_consumo` km/l via aggregation pipeline).
-- [x] `PATCH /viagens/:id`: Atualização de dados da viagem e fechamento de ciclo operacional (`em_andamento`, `concluída`, `cancelada`) com validação de odômetro final.
+- [x] `PATCH /viagens/:id`: Atualização de dados da viagem e fechamento de ciclo operacional (`em_andamento`, `concluída`, `cancelada`) com validação de odômetro final. Aplica controle rígido de imutabilidade: motoristas só podem enviar encerramento (`status`, `km_final`, `data_fim`, `descricao`); dados de abertura (`origem`, `destino`, `km_inicial`) e snapshots são imutáveis para o condutor, sendo editáveis apenas por gestores e administradores da transportadora.
 - [x] `DELETE /viagens/:id`: Exclusão controlada de viagens e limpeza associada respeitando controle de permissão (Ownership / Admin).
 
 ### 🧾 Caixa e Despesas *(Status: ✅ Implementado)*
-- [x] Modelagem polimórfica com **Mongoose Discriminators** (`Single Collection Inheritance`) para as categorias: `ABASTECIMENTO`, `ALIMENTACAO`, `MANUTENCAO`, `PEDAGIO` e `OUTROS`.
+- [x] Modelagem com **Mongoose Discriminators** (`Single Collection Inheritance`) para especialização das categorias: `ABASTECIMENTO`, `ALIMENTACAO`, `MANUTENCAO`, `PEDAGIO` e `OUTROS`.
 - [x] `POST /despesas`: Criação de despesas com validações de integridade rígidas (a viagem precisa estar `em_andamento`, a data da despesa não pode ser anterior à data de início da viagem, e o KM de abastecimento não pode ser inferior ao KM inicial da viagem).
 - [x] `GET /despesas` e `GET /despesas/:id`: Listagem com filtros por viagem e paginação, protegida por ownership.
 - [x] `DELETE /despesas/:id`: Exclusão de despesas com verificação de status ativo da viagem e permissão do motorista.
 - [x] Desacoplamento de fotos e comprovantes fiscais com processamento via Sharp e armazenamento persistente em S3 (MinIO/Garage).
 
 ### 🔄 Sincronização Offline-First (Sync Engine) *(Status: ✅ Implementado)*
-- [x] `POST /sync/push`: Sincronização bidirecional em lote com `bulkWrite` tolerante a falhas (`ordered: false`), operando via UUIDs v4 para idempotência absoluta (Upsert de viagens/despesas e exclusão lógica).
+- [x] `POST /sync/push`: Sincronização bidirecional em lote com `bulkWrite` tolerante a falhas (`ordered: false`) com suporte a cargas de até 1MB (`express.json({ limit: '1mb' })`), operando via UUIDs v4 para idempotência absoluta. Aplica segregação estrita no Mongo (`$setOnInsert` para criação e `$set` para encerramento), garantindo imutabilidade de abertura de viagens para condutores.
 - [x] `GET /sync/pull`: Delta Sync incremental filtrando registros alterados após timestamp (`updatedAfter`) para otimizar largura de banda móvel.
 
 ---

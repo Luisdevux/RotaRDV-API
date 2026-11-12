@@ -82,6 +82,48 @@ class SyncService {
                     const viagemExistente = mapaViagens.get(String(v._id));
                     const veiculoExistenteId = viagemExistente?.veiculo_id?._id || viagemExistente?.veiculo_id;
 
+                    // Proteção de imutabilidade: se a viagem já existe no banco, o motorista só pode encerrá-la (não pode alterar abertura/snapshots nem reabrir)
+                    if (viagemExistente) {
+                        const tentouMudarKmInicial = v.km_inicial !== undefined && Number(v.km_inicial) !== Number(viagemExistente.km_inicial);
+                        const tentouMudarOrigem = v.origem && (
+                            v.origem.cidade !== viagemExistente.origem?.cidade ||
+                            v.origem.estado !== viagemExistente.origem?.estado
+                        );
+                        const tentouMudarDestino = v.destino && (
+                            v.destino.cidade !== viagemExistente.destino?.cidade ||
+                            v.destino.estado !== viagemExistente.destino?.estado
+                        );
+                        const tentouMudarVeiculo = v.veiculo_id && veiculoExistenteId && String(v.veiculo_id) !== String(veiculoExistenteId);
+
+                        if (tentouMudarKmInicial || tentouMudarOrigem || tentouMudarDestino || tentouMudarVeiculo) {
+                            const campoViolado = tentouMudarKmInicial
+                                ? 'km_inicial'
+                                : (tentouMudarOrigem ? 'origem' : (tentouMudarDestino ? 'destino' : 'veiculo_id'));
+                            results.rejeitados.push({
+                                id: v._id,
+                                tipo: 'VIAGEM',
+                                motivo: 'Os dados de abertura e snapshots da viagem são imutáveis para o motorista após o início da rota.',
+                                campo: campoViolado
+                            });
+                            continue;
+                        }
+
+                        if (viagemExistente.status !== 'em_andamento') {
+                            const statusEnviado = v.status || 'em_andamento';
+                            const tentouMudarStatus = statusEnviado !== viagemExistente.status;
+                            const tentouMudarKmFinal = v.km_final !== undefined && Number(v.km_final) !== Number(viagemExistente.km_final);
+                            if (tentouMudarStatus || tentouMudarKmFinal) {
+                                results.rejeitados.push({
+                                    id: v._id,
+                                    tipo: 'VIAGEM',
+                                    motivo: `Esta viagem já está com status '${viagemExistente.status}' e não pode mais ser alterada pelo motorista.`,
+                                    campo: 'status'
+                                });
+                                continue;
+                            }
+                        }
+                    }
+
                     // Resolve veículo: informado no payload -> já existente na viagem -> vinculado ao motorista
                     if (!v.veiculo_id) {
                         v.veiculo_id = veiculoExistenteId || veiculoDoc?._id || null;
@@ -117,11 +159,9 @@ class SyncService {
                             v.veiculo_snapshot = viagemExistente.veiculo_snapshot;
                         } else {
                             if (!veiculoResolvido || String(veiculoResolvido._id) !== String(v.veiculo_id)) {
-                                try {
-                                    veiculoResolvido = await Veiculo.findById(v.veiculo_id).lean();
-                                } catch (_) {
-                                    veiculoResolvido = null;
-                                }
+                                veiculoResolvido = mongoose.Types.ObjectId.isValid(v.veiculo_id)
+                                    ? await Veiculo.findById(v.veiculo_id).lean()
+                                    : null;
                             }
                             if (veiculoResolvido) {
                                 v.veiculo_snapshot = {
@@ -149,12 +189,36 @@ class SyncService {
                     delete v.is_deleted;
                     v.updatedAt = new Date();
 
+                    // Separa estritamente os campos imutáveis de abertura/snapshot ($setOnInsert) dos campos de fechamento ($set)
+                    const camposFechamento = {
+                        status: v.status || 'em_andamento',
+                        updatedAt: v.updatedAt,
+                    };
+                    if (v.km_final !== undefined) camposFechamento.km_final = v.km_final;
+                    if (v.data_fim !== undefined) camposFechamento.data_fim = v.data_fim;
+                    if (v.descricao !== undefined) camposFechamento.descricao = v.descricao;
+
+                    const camposImutaveisCriacao = {
+                        origem: v.origem,
+                        destino: v.destino,
+                        km_inicial: v.km_inicial,
+                        data_inicio: v.data_inicio,
+                        veiculo_id: v.veiculo_id,
+                        usuario_id: v.usuario_id,
+                        veiculo_snapshot: v.veiculo_snapshot,
+                        usuario_snapshot: v.usuario_snapshot,
+                        createdAt: viagemCreatedAt,
+                    };
+                    if (v.empresa_id !== undefined) {
+                        camposImutaveisCriacao.empresa_id = v.empresa_id;
+                    }
+
                     bulkViagens.push({
                         updateOne: {
                             filter: { _id: v._id, usuario_id: usuarioLogado._id },
                             update: {
-                                $set: v,
-                                $setOnInsert: { createdAt: viagemCreatedAt }
+                                $set: camposFechamento,
+                                $setOnInsert: camposImutaveisCriacao
                             },
                             upsert: true
                         }
@@ -173,20 +237,16 @@ class SyncService {
                         let targetVeiculoId = (typeof v.veiculo_id === 'object' && v.veiculo_id?._id)
                             ? v.veiculo_id._id
                             : (v.veiculo_id || veiculoDoc?._id);
-                        if (!targetVeiculoId) {
-                            try {
-                                const viagemDb = await Viagem.findById(v._id).select('veiculo_id');
-                                if (viagemDb?.veiculo_id) {
-                                    targetVeiculoId = viagemDb.veiculo_id;
-                                }
-                            } catch (_) {}
+                        if (!targetVeiculoId && v._id) {
+                            const viagemDb = await Viagem.findById(v._id).select('veiculo_id');
+                            if (viagemDb?.veiculo_id) {
+                                targetVeiculoId = viagemDb.veiculo_id;
+                            }
                         }
-                        if (targetVeiculoId) {
-                            try {
-                                await Veiculo.findByIdAndUpdate(targetVeiculoId, {
-                                    $max: { km_atual: Number(v.km_final) }
-                                });
-                            } catch (_) {}
+                        if (targetVeiculoId && mongoose.Types.ObjectId.isValid(targetVeiculoId)) {
+                            await Veiculo.findByIdAndUpdate(targetVeiculoId, {
+                                $max: { km_atual: Number(v.km_final) }
+                            });
                         }
                     }
                 }

@@ -157,8 +157,8 @@ const viagemRoutes = {
                     - **data_fim**: Data/hora de término da viagem.
 
             + Regras de Negócio:
-                - Permitido ao motorista dono da viagem, gestor da transportadora ou Administrador.
-                - Não permite alterações se a viagem já estiver "concluída" ou "cancelada" (salvo Administradores).
+                - **Motorista**: Permissão restrita unicamente a campos de encerramento da viagem (\`status\`, \`km_final\`, \`data_fim\`, \`descricao\`) enquanto a viagem estiver "em_andamento". É proibido ao motorista alterar dados de abertura (\`origem\`, \`destino\`, \`km_inicial\`, \`data_inicio\`, \`veiculo_id\`) ou snapshots após o início (retorna HTTP 403 Forbidden). Não pode alterar viagens já finalizadas/canceladas (retorna HTTP 400).
+                - **Gestores e Administradores da Transportadora / SuperAdmin**: Podem editar todos os campos estruturais de abertura e também reabrir ou alterar dados de viagens já concluídas/canceladas.
                 - Se o status for alterado para "concluída", o \`km_final\` é obrigatório e deve ser estritamente maior que o \`km_inicial\`.
                 - A \`data_fim\` não pode ser anterior à \`data_inicio\`.
 

@@ -12,7 +12,7 @@ Documento formal de Engenharia de Software para o ecossistema **RotaRDV** (`tcc-
 | **UC-02** | Registrar Conta de Usuário e Ativação por E-mail | Visitante / Usuário | Média |
 | **UC-03** | Recuperar Senha com Token Temporário | Usuário Cadastrado | Média |
 | **UC-04** | Iniciar Viagem Rodoviária e Gerar Snapshots | Motorista | Alta |
-| **UC-05** | Lançar Despesa com Polimorfismo e Discriminators | Motorista | Alta |
+| **UC-05** | Lançar Despesa Especializada com Discriminators | Motorista | Alta |
 | **UC-06** | Anexar Comprovante Fiscal e Otimizar Mídia | Motorista | Média |
 | **UC-07** | Sincronizar Dados em Modo Offline-First (Push/Pull) | Motorista (Mobile Engine) | Muito Alta |
 | **UC-08** | Encerrar Viagem e Calcular Resumo Financeiro Dinâmico | Motorista | Alta |
@@ -45,10 +45,12 @@ Documento formal de Engenharia de Software para o ecossistema **RotaRDV** (`tcc-
 - **RN-14 (Integridade Referencial na Exclusão de Empresas):** Uma empresa só pode ser excluída pelo `superAdmin` se não houver nenhum motorista (`contarMotoristas === 0`) e nenhum veículo (`contarVeiculos === 0`) cadastrado.
 - **RN-15 (Autonomia Offline com UUIDs v4):** O aplicativo móvel gera identificadores universais únicos (UUID v4) localmente para viagens e despesas no IsarDB, garantindo integridade sem necessidade de round-trip prévio com o servidor.
 - **RN-16 (Sincronização em Lote Desordenada):** O Push Sync utiliza `bulkWrite({ ordered: false })` no MongoDB, garantindo que a falha em um registro isolado não aborte o processamento dos demais registros válidos do lote.
-- **RN-17 (Preservação Polimórfica em Sync):** O `bulkWrite` de despesas opera diretamente na collection nativa do Mongoose (`Despesa.collection.bulkWrite`) para evitar que o cast de schema elimine os campos específicos dos Discriminators (`litros`, `km_atual`, `oficina_nome`, `praca_nome`).
+- **RN-17 (Preservação dos Campos Especializados em Sync):** O `bulkWrite` de despesas opera diretamente na collection nativa do Mongoose (`Despesa.collection.bulkWrite`) para evitar que o cast de schema elimine os campos específicos dos Discriminators (`litros`, `km_atual`, `oficina_nome`, `praca_nome`).
 - **RN-18 (Upload Desacoplado de Comprovantes):** O envio de imagens físicas de comprovantes é desacoplado do lote JSON de sincronização de metadados, possuindo fila própria com retentativas e auto-recuperação (`resolverOuRecuperarFotoLocal`).
 - **RN-19 (Otimização e Sanitização de Mídia):** Toda foto enviada é processada pelo Sharp (conversão para mozjpeg qualidade 80% e limitação de 1920px). Arquivos SVG são sanitizados contra vetores de ataque XSS via DOMPurify + JSDOM.
 - **RN-20 (Exclusão Automática de Fotos Locais):** Fotos de comprovantes sincronizadas há mais de 15 dias são excluídas do armazenamento local do aparelho pelo `StorageCleanerService`, liberando espaço físico no dispositivo do motorista.
+- **RN-21 (Imutabilidade de Abertura de Viagens para Motoristas):** Em rotas de atualização (`PATCH /viagens/:id`) ou sincronização em lote (`POST /sync/push`), o motorista só possui permissão para enviar campos de fechamento da rota (`status`, `km_final`, `data_fim`, `descricao`). Dados de abertura (`origem`, `destino`, `km_inicial`, `data_inicio`, `veiculo_id`) e snapshots são estritamente imutáveis para o condutor, sendo editáveis unicamente por gestores da empresa ou administradores. Viagens já concluídas ou canceladas não podem ser alteradas ou reabertas pelo motorista.
+- **RN-22 (Dimensionamento de Carga do Sync - 1MB):** O middleware de interpretação de corpo HTTP da API é configurado com limite estrito de 1MB (`express.json({ limit: '1mb' })` e `urlencoded({ limit: '1mb' })`), garantindo capacidade para processamento de centenas de registros acumulados offline sem estouro de memória ou erro 413 Payload Too Large.
 
 ---
 
@@ -111,7 +113,7 @@ Documento formal de Engenharia de Software para o ecossistema **RotaRDV** (`tcc-
 
 ---
 
-### UC-05: Lançar Despesa com Polimorfismo e Discriminators
+### UC-05: Lançar Despesa Especializada com Discriminators
 - **Atores:** Motorista Rodoviário.
 - **Pré-condições:** Viagem vinculada existente e em andamento (`status === 'em_andamento'`).
 - **Fluxo Principal:**
@@ -135,7 +137,7 @@ Documento formal de Engenharia de Software para o ecossistema **RotaRDV** (`tcc-
   - **FE-05.1 (Viagem Encerrada ou Cancelada):** Retorna HTTP 400 (Bad Request: "Não é possível lançar despesas. A viagem está encerrada").
   - **FE-05.2 (Data Incoerente):** `data < viagem.data_inicio`. Retorna HTTP 400 (Bad Request: "A data da despesa não pode ser anterior ao início da viagem").
   - **FE-05.3 (KM Incompatível):** `km_atual < viagem.km_inicial`. Retorna HTTP 400 (Bad Request: "O KM de abastecimento não pode ser menor que o KM inicial da viagem").
-- **Pós-condições:** Despesa polimórfica salva e vinculada à viagem.
+- **Pós-condições:** Despesa especializada salva e vinculada à viagem.
 
 ---
 
@@ -173,11 +175,12 @@ Documento formal de Engenharia de Software para o ecossistema **RotaRDV** (`tcc-
   2. **Fase Push:**
      - O app coleta todas as viagens e despesas do IsarDB com `syncStatus != 'sincronizado'`.
      - Se houver registros deletados, adiciona a flag `is_deleted: true`.
-     - Envia `POST /sync/push` com as coleções.
+     - Envia `POST /sync/push` com as coleções (suportando lotes densos de até 1MB).
      - A API autentica o motorista e identifica seu veículo vinculado.
-     - Processa viagens: executa `Viagem.bulkWrite` com `updateOne` (com upsert) ou `deleteOne` (se `is_deleted`).
+     - Processa viagens: valida imutabilidade dos dados de abertura e snapshots (`origem`, `destino`, `km_inicial`, `veiculo_id`). Se a viagem já existir no servidor, o motorista só pode enviar campos de fechamento (`status`, `km_final`, `data_fim`, `descricao`); alterações arbitrárias de abertura ou em viagens já finalizadas são isoladas em `rejeitados`.
+     - Executa `Viagem.bulkWrite` com `$setOnInsert` para dados de criação e `$set` restrito aos campos de encerramento.
      - Processa despesas: valida pertencimento a viagens do motorista e executa `Despesa.collection.bulkWrite` nativo não ordenado (`ordered: false`).
-     - A API responde HTTP 200 com resumo das operações.
+     - A API responde HTTP 200 com resumo das operações e eventuais registros rejeitados.
      - O app remove fisicamente do IsarDB os itens com `is_deleted` e altera os demais para `sincronizado`.
   3. **Fase Upload de Mídia:**
      - O app itera sobre despesas com comprovantes pendentes de upload.

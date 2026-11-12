@@ -222,7 +222,7 @@ Viagem "0..*" --> "1" Veiculo : caminhao_utilizado
 
 Despesa "0..*" --> "1" Viagem : pertence_a
 
-' Polimorfismo / Mongoose Discriminators
+' Herança / Mongoose Discriminators (Single Collection Inheritance)
 Despesa <|-- DespesaAbastecimento : <<discriminator>> "ABASTECIMENTO"
 Despesa <|-- DespesaAlimentacao : <<discriminator>> "ALIMENTACAO"
 Despesa <|-- DespesaManutencao : <<discriminator>> "MANUTENCAO"

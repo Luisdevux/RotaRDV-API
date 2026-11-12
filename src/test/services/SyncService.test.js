@@ -208,6 +208,58 @@ describe('Unitário: SyncService (Motor de Sincronização Offline-First)', () =
             expect(despesaNoBanco.valor_total).toBe(50);
         });
 
+        it('deve garantir imutabilidade dos dados de abertura e snapshots da viagem para o motorista no pushSync, permitindo apenas encerramento', async () => {
+            const veiculo = await criarVeiculo({ km_atual: 50000 });
+            const motorista = await criarUsuario({ veiculo_id: veiculo._id });
+
+            const vAberta = viagemPayload(motorista._id, veiculo._id, {
+                km_inicial: 50000,
+                status: 'em_andamento',
+                origem: { cidade: 'Porto Velho', estado: 'RO' },
+                destino: { cidade: 'Vilhena', estado: 'RO' },
+            });
+
+            // 1. Cria a viagem aberta no servidor
+            await service.pushSync(motorista, [vAberta], []);
+
+            // 2. Motorista tenta adulterar km_inicial ou origem via pushSync -> rejeitado
+            const tentativaAdulteracao = {
+                ...vAberta,
+                km_inicial: 45000,
+                origem: { cidade: 'Ariquemes', estado: 'RO' },
+            };
+            const resAdulteracao = await service.pushSync(motorista, [tentativaAdulteracao], []);
+            expect(resAdulteracao.rejeitados).toHaveLength(1);
+            expect(resAdulteracao.rejeitados[0].campo).toBe('km_inicial');
+
+            const viagemIntacta = await Viagem.findById(vAberta._id).lean();
+            expect(viagemIntacta.km_inicial).toBe(50000);
+            expect(viagemIntacta.origem.cidade).toBe('Porto Velho');
+
+            // 3. Motorista envia encerramento válido (mesmos dados de abertura + status concluída e km_final) -> permitido
+            const encerramentoValido = {
+                ...vAberta,
+                status: 'concluída',
+                km_final: 50700,
+                data_fim: new Date(),
+            };
+            const resEncerramento = await service.pushSync(motorista, [encerramentoValido], []);
+            expect(resEncerramento.rejeitados).toHaveLength(0);
+
+            const viagemEncerrada = await Viagem.findById(vAberta._id).lean();
+            expect(viagemEncerrada.status).toBe('concluída');
+            expect(viagemEncerrada.km_final).toBe(50700);
+
+            // 4. Tentativa de reabrir ou alterar km_final após concluída -> rejeitado
+            const tentativaPosConclusao = {
+                ...encerramentoValido,
+                km_final: 51000,
+            };
+            const resPosConclusao = await service.pushSync(motorista, [tentativaPosConclusao], []);
+            expect(resPosConclusao.rejeitados).toHaveLength(1);
+            expect(resPosConclusao.rejeitados[0].campo).toBe('status');
+        });
+
         it('deve processar exclusão física quando is_deleted for true', async () => {
             const veiculo = await criarVeiculo();
             const motorista = await criarUsuario({ veiculo_id: veiculo._id });
