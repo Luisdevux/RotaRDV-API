@@ -1,6 +1,19 @@
 // src/docs/schemas/empresaSchema.js
 
 const empresaSchemas = {
+    Endereco: {
+        type: "object",
+        properties: {
+            cep: { type: "string", example: "01001-000" },
+            logradouro: { type: "string", example: "Av. Paulista" },
+            numero: { type: "string", example: "1000" },
+            complemento: { type: "string", example: "Sala 502" },
+            bairro: { type: "string", example: "Bela Vista" },
+            cidade: { type: "string", example: "São Paulo" },
+            estado: { type: "string", example: "SP" }
+        }
+    },
+
     EmpresaFiltro: {
         type: "object",
         properties: {

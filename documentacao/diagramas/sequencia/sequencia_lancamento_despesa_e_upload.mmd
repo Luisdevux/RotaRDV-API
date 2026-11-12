@@ -8,7 +8,7 @@ sequenceDiagram
     participant S3 as Garage S3 Storage
     participant DB as MongoDB (despesas)
 
-    Note over User, DB: Etapa 1: Persistência do JSON Polimórfico (Discriminator)
+    Note over User, DB: Etapa 1: Persistência do JSON com Discriminator
     User->>Mobile: Preenche despesa (ex: Abastecimento, R$ 1.850, 300L)
     Mobile->>Mobile: Salva localmente no IsarDB
     Mobile->>Controller: POST /despesas { viagem_id, tipo: 'ABASTECIMENTO', ... }

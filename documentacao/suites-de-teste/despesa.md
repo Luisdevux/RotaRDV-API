@@ -1,6 +1,6 @@
 # Plano de Teste: Gestão de Despesas (Despesa)
 
-Esta documentação detalha os testes de integração de endpoints e testes unitários de serviços implementados para o módulo de **Despesas Polimórficas, Discriminators Mongoose, Travamento Operacional e Integridade Financeira**.
+Esta documentação detalha os testes de integração de endpoints e testes unitários de serviços implementados para o módulo de **Despesas por Categoria, Discriminators Mongoose, Travamento Operacional e Integridade Financeira**.
 
 Arquivos correspondentes:
 - **Rotas:** [`src/test/routes/despesaRoutes.test.js`](../../src/test/routes/despesaRoutes.test.js)
@@ -8,7 +8,7 @@ Arquivos correspondentes:
 
 ---
 
-### POST /despesas (Lançamento de Despesas Polimórficas)
+### POST /despesas (Lançamento de Despesas Especializadas via Discriminators)
 
 | Cenário / Funcionalidade | Comportamento Esperado | Verificações (Execução) | Critérios de Aceite |
 | :--- | :--- | :--- | :--- |

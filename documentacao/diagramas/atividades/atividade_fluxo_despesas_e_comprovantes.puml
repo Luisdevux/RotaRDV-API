@@ -4,7 +4,7 @@ skinparam defaultFontName Arial
 skinparam roundCorner 8
 skinparam shadowing false
 
-title **Diagrama de Atividades UML: Lançamento de Despesa Polimórfica e Processamento de Comprovantes**
+title **Diagrama de Atividades UML: Lançamento de Despesa Especializada e Processamento de Comprovantes**
 
 |#E8F8F5|Motorista (App Mobile)|
 |#EBF5FB|API Gateway / Express|

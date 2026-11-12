@@ -128,7 +128,7 @@ afterAll(async () => {
 });
 
 describe('Rotas de Despesas (despesaRoutes)', () => {
-    describe('POST /despesas (Polimorfismo e Regras de Negócio)', () => {
+    describe('POST /despesas (Categorização via Discriminators e Regras de Negócio)', () => {
         it('deve registrar despesa de ALIMENTACAO vinculada à viagem em andamento', async () => {
             const empresaId = new mongoose.Types.ObjectId();
             const motorista = await criarUsuario({ empresa_id: empresaId });
