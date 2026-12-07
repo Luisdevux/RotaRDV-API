@@ -24,6 +24,34 @@ class EmpresaService {
         this.uploadService = new UploadService();
     }
 
+    /**
+     * Valida acesso administrativo (superAdmin, admin da matriz/filial ou gestor da empresa).
+     * Por padrão bloqueia motoristas, salvo quando `allowMotoristaRead: true` (leitura básica GET /empresas/:id).
+     */
+    _garantirAcessoEmpresa(usuarioLogado, empresa, { allowMotoristaRead = false, field = 'Empresa', customMessage = 'Você não tem permissão para acessar os dados desta empresa.' } = {}) {
+        const empresaId = String(empresa._id);
+        const isSuperAdmin = usuarioLogado?.role === 'superAdmin';
+        const userEmpresaId = usuarioLogado?.empresa_id ? String(usuarioLogado.empresa_id) : null;
+        const empresaAdminId = empresa.admin_id ? String(empresa.admin_id._id || empresa.admin_id) : null;
+        const empresaMatrizId = empresa.matriz_id ? String(empresa.matriz_id._id || empresa.matriz_id) : null;
+
+        const isAdminDestaEmpresa = usuarioLogado?.role === 'admin' && (
+            empresaAdminId === String(usuarioLogado._id) ||
+            userEmpresaId === empresaId ||
+            (empresaMatrizId !== null && empresaMatrizId === userEmpresaId)
+        );
+        const isGestorDestaEmpresa = usuarioLogado?.role === 'gestor' && userEmpresaId === empresaId;
+        const isMotoristaPermitido = allowMotoristaRead && usuarioLogado?.role === 'motorista' && userEmpresaId === empresaId;
+
+        return ensurePermission({
+            usuarioLogado,
+            isOwner: isAdminDestaEmpresa || isGestorDestaEmpresa || isMotoristaPermitido,
+            empresaId,
+            field,
+            customMessage,
+        });
+    }
+
     async listar(req) {
         const usuarioLogado = await this.usuarioRepository.buscarPorID(req.user_id);
         const isSuperAdmin = usuarioLogado.role === 'superAdmin';
@@ -32,12 +60,8 @@ class EmpresaService {
         if (id) {
             const empresa = await ValidationHelper.ensureExists(await this.repository.buscarPorID(id), 'Empresa');
 
-            const isAdminDestaEmpresa = String(empresa.admin_id?._id || empresa.admin_id) === String(usuarioLogado._id);
-            const isStaffDestaEmpresa = String(usuarioLogado.empresa_id) === String(id) || isAdminDestaEmpresa;
-
-            ensurePermission({
-                usuarioLogado,
-                isOwner: isStaffDestaEmpresa,
+            this._garantirAcessoEmpresa(usuarioLogado, empresa, {
+                allowMotoristaRead: true,
                 field: 'Consulta de Empresa',
                 customMessage: 'Você não tem permissão para acessar os dados desta empresa.',
             });
@@ -158,12 +182,8 @@ class EmpresaService {
         const empresaExistente = await ValidationHelper.ensureExists(await this.repository.buscarPorID(id), 'Empresa');
 
         const isSuperAdmin = usuarioLogado.role === 'superAdmin';
-        const isAdminDestaEmpresa = String(empresaExistente.admin_id?._id || empresaExistente.admin_id) === String(usuarioLogado._id);
-        const isStaffDestaEmpresa = String(usuarioLogado.empresa_id) === String(id) || isAdminDestaEmpresa;
 
-        ensurePermission({
-            usuarioLogado,
-            isOwner: isStaffDestaEmpresa,
+        this._garantirAcessoEmpresa(usuarioLogado, empresaExistente, {
             field: 'Atualização de Empresa',
             customMessage: 'Você não tem permissão para alterar os dados desta empresa.',
         });
@@ -259,12 +279,7 @@ class EmpresaService {
         const usuarioLogado = await this.usuarioRepository.buscarPorID(req.user_id);
         const empresa = await ValidationHelper.ensureExists(await this.repository.buscarPorID(empresaId), 'Empresa');
 
-        const isAdminDestaEmpresa = String(empresa.admin_id?._id || empresa.admin_id) === String(usuarioLogado._id);
-        const isStaffDestaEmpresa = String(usuarioLogado.empresa_id) === String(empresaId) || isAdminDestaEmpresa;
-
-        ensurePermission({
-            usuarioLogado,
-            isOwner: isStaffDestaEmpresa,
+        this._garantirAcessoEmpresa(usuarioLogado, empresa, {
             field: 'Cadastro de Motorista',
             customMessage: 'Você não tem permissão para cadastrar motoristas nesta empresa.',
         });
@@ -371,12 +386,7 @@ class EmpresaService {
         const usuarioLogado = await this.usuarioRepository.buscarPorID(req.user_id);
         const empresa = await ValidationHelper.ensureExists(await this.repository.buscarPorID(empresaId), 'Empresa');
 
-        const isAdminDestaEmpresa = String(empresa.admin_id?._id || empresa.admin_id) === String(usuarioLogado._id);
-        const isStaffDestaEmpresa = String(usuarioLogado.empresa_id) === String(empresaId) || isAdminDestaEmpresa;
-
-        ensurePermission({
-            usuarioLogado,
-            isOwner: isStaffDestaEmpresa,
+        this._garantirAcessoEmpresa(usuarioLogado, empresa, {
             field: 'Vínculo de Motorista',
             customMessage: 'Você não tem permissão para vincular motoristas a esta empresa.',
         });
@@ -434,12 +444,7 @@ class EmpresaService {
         const usuarioLogado = await this.usuarioRepository.buscarPorID(req.user_id);
         const empresa = await ValidationHelper.ensureExists(await this.repository.buscarPorID(empresaId), 'Empresa');
 
-        const isAdminDestaEmpresa = String(empresa.admin_id?._id || empresa.admin_id) === String(usuarioLogado._id);
-        const isStaffDestaEmpresa = String(usuarioLogado.empresa_id) === String(empresaId) || isAdminDestaEmpresa;
-
-        ensurePermission({
-            usuarioLogado,
-            isOwner: isStaffDestaEmpresa,
+        this._garantirAcessoEmpresa(usuarioLogado, empresa, {
             field: 'Desvínculo de Motorista',
             customMessage: 'Você não tem permissão para desvincular motoristas desta empresa.',
         });
@@ -473,18 +478,13 @@ class EmpresaService {
         const usuarioLogado = await this.usuarioRepository.buscarPorID(req.user_id);
         const empresa = await ValidationHelper.ensureExists(await this.repository.buscarPorID(empresaId), 'Empresa');
 
-        const isAdminDestaEmpresa = String(empresa.admin_id?._id || empresa.admin_id) === String(usuarioLogado._id);
-        const isStaffDestaEmpresa = String(usuarioLogado.empresa_id) === String(empresaId) || isAdminDestaEmpresa;
-
-        ensurePermission({
-            usuarioLogado,
-            isOwner: isStaffDestaEmpresa,
+        this._garantirAcessoEmpresa(usuarioLogado, empresa, {
             field: 'Listagem de Motoristas',
             customMessage: 'Você não tem permissão para listar motoristas desta empresa.',
         });
 
         const query = req.validatedQuery || req.query || {};
-        const { page = 1, limite = 10, nome, status, cpf: cpfFiltro, todos = false } = query;
+        const { page = 1, limite = 10, nome, status, cpf: cpfFiltro, busca, todos = false } = query;
 
         const filtros = {
             empresa_id: empresaId,
@@ -494,6 +494,20 @@ class EmpresaService {
         if (nome) filtros.nome = { $regex: nome, $options: 'i' };
         if (status) filtros.status = status;
         if (cpfFiltro) filtros.cpf = { $regex: cpfFiltro.replace(/\D/g, ''), $options: 'i' };
+        if (busca && String(busca).trim()) {
+            const trimmed = String(busca).trim();
+            const escaped = trimmed.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+            const digits = trimmed.replace(/\D/g, '');
+            const regex = { $regex: escaped, $options: 'i' };
+            filtros.$or = [
+                { nome: regex },
+                { email: regex },
+                { telefone: regex },
+                ...(digits.length >= 2
+                    ? [{ cpf: { $regex: digits, $options: 'i' } }, { cnh: { $regex: digits, $options: 'i' } }]
+                    : [{ cpf: regex }, { cnh: regex }]),
+            ];
+        }
 
         if (todos || parseInt(limite, 10) === 0) {
             const docs = await this.usuarioRepository.modelUsuario.find(filtros)
@@ -536,12 +550,7 @@ class EmpresaService {
         const usuarioLogado = await this.usuarioRepository.buscarPorID(req.user_id);
         const empresa = await ValidationHelper.ensureExists(await this.repository.buscarPorID(empresaId), 'Empresa');
 
-        const isAdminDestaEmpresa = String(empresa.admin_id?._id || empresa.admin_id) === String(usuarioLogado._id);
-        const isStaffDestaEmpresa = String(usuarioLogado.empresa_id) === String(empresaId) || isAdminDestaEmpresa;
-
-        ensurePermission({
-            usuarioLogado,
-            isOwner: isStaffDestaEmpresa,
+        this._garantirAcessoEmpresa(usuarioLogado, empresa, {
             field: 'Listagem de Veículos',
             customMessage: 'Você não tem permissão para listar veículos desta empresa.',
         });
@@ -592,12 +601,7 @@ class EmpresaService {
         const usuarioLogado = await this.usuarioRepository.buscarPorID(req.user_id);
         const empresa = await ValidationHelper.ensureExists(await this.repository.buscarPorID(empresaId), 'Empresa');
 
-        const isAdminDestaEmpresa = String(empresa.admin_id?._id || empresa.admin_id) === String(usuarioLogado._id);
-        const isStaffDestaEmpresa = String(usuarioLogado.empresa_id) === String(empresaId) || isAdminDestaEmpresa;
-
-        ensurePermission({
-            usuarioLogado,
-            isOwner: isStaffDestaEmpresa,
+        this._garantirAcessoEmpresa(usuarioLogado, empresa, {
             field: 'Listagem de Viagens',
             customMessage: 'Você não tem permissão para listar viagens desta empresa.',
         });
@@ -635,8 +639,11 @@ class EmpresaService {
                 .sort({ data_inicio: -1 })
                 .lean();
 
-            for (const doc of docs) {
-                doc.resumo_financeiro = await viagemServiceInstance._calcularResumoFinanceiro(doc._id, doc);
+            if (docs.length > 0) {
+                const mapaResumos = await viagemServiceInstance._calcularResumoFinanceiroEmLote(docs);
+                for (const doc of docs) {
+                    doc.resumo_financeiro = mapaResumos.get(String(doc._id)) || viagemServiceInstance._montarResumoFinanceiro([], doc);
+                }
             }
 
             return {
@@ -668,8 +675,11 @@ class EmpresaService {
         const resultado = await this.viagemRepository.modelViagem.paginate(filtros, options);
         resultado.docs = resultado.docs.map(doc => (typeof doc.toObject === 'function' ? doc.toObject() : doc));
 
-        for (const doc of resultado.docs) {
-            doc.resumo_financeiro = await viagemServiceInstance._calcularResumoFinanceiro(doc._id, doc);
+        if (resultado.docs.length > 0) {
+            const mapaResumos = await viagemServiceInstance._calcularResumoFinanceiroEmLote(resultado.docs);
+            for (const doc of resultado.docs) {
+                doc.resumo_financeiro = mapaResumos.get(String(doc._id)) || viagemServiceInstance._montarResumoFinanceiro([], doc);
+            }
         }
 
         return resultado;
@@ -682,12 +692,7 @@ class EmpresaService {
         const usuarioLogado = await this.usuarioRepository.buscarPorID(req.user_id);
         const empresa = await ValidationHelper.ensureExists(await this.repository.buscarPorID(empresaId), 'Empresa');
 
-        const isAdminDestaEmpresa = String(empresa.admin_id?._id || empresa.admin_id) === String(usuarioLogado._id);
-        const isStaffDestaEmpresa = String(usuarioLogado.empresa_id) === String(empresaId) || isAdminDestaEmpresa;
-
-        ensurePermission({
-            usuarioLogado,
-            isOwner: isStaffDestaEmpresa,
+        this._garantirAcessoEmpresa(usuarioLogado, empresa, {
             field: 'Dashboard da Empresa',
             customMessage: 'Você não tem permissão para acessar o dashboard desta empresa.',
         });
@@ -857,12 +862,7 @@ class EmpresaService {
         const empresa = await ValidationHelper.ensureExists(await this.repository.buscarPorID(id), 'Empresa');
         const usuarioLogado = await this.usuarioRepository.buscarPorID(req.user_id);
 
-        const isAdminDestaEmpresa = String(empresa.admin_id?._id || empresa.admin_id) === String(usuarioLogado._id);
-        const isStaffDestaEmpresa = String(usuarioLogado.empresa_id) === String(id) || isAdminDestaEmpresa;
-
-        ensurePermission({
-            usuarioLogado,
-            isOwner: isStaffDestaEmpresa,
+        this._garantirAcessoEmpresa(usuarioLogado, empresa, {
             field: 'Empresa',
             customMessage: 'Você não tem permissão para alterar a foto desta empresa.',
         });
@@ -884,12 +884,7 @@ class EmpresaService {
         const empresa = await ValidationHelper.ensureExists(await this.repository.buscarPorID(id), 'Empresa');
         const usuarioLogado = await this.usuarioRepository.buscarPorID(req.user_id);
 
-        const isAdminDestaEmpresa = String(empresa.admin_id?._id || empresa.admin_id) === String(usuarioLogado._id);
-        const isStaffDestaEmpresa = String(usuarioLogado.empresa_id) === String(id) || isAdminDestaEmpresa;
-
-        ensurePermission({
-            usuarioLogado,
-            isOwner: isStaffDestaEmpresa,
+        this._garantirAcessoEmpresa(usuarioLogado, empresa, {
             field: 'Empresa',
             customMessage: 'Você não tem permissão para excluir a foto desta empresa.',
         });

@@ -21,6 +21,16 @@ class UsuarioService {
         this.uploadService = new UploadService();
     }
 
+    async _isAdminDaEmpresaDoAlvo(usuarioLogado, targetUser) {
+        if (usuarioLogado?.role !== 'admin' || !targetUser?.empresa_id) return false;
+        try {
+            await ValidationHelper.validarAcessoEmpresaAdmin(this.empresaRepository, usuarioLogado, targetUser.empresa_id);
+            return true;
+        } catch (_) {
+            return false;
+        }
+    }
+
     async listar(req) {
         const usuarioLogado = await this.repository.buscarPorID(req.user_id);
         const isSuperAdmin = usuarioLogado?.role === 'superAdmin';
@@ -203,9 +213,23 @@ class UsuarioService {
         }
 
         const usuarioLogado = await this.repository.buscarPorID(req.user_id);
+
+        if (targetUser.role === 'superAdmin' && usuarioLogado?.role !== 'superAdmin') {
+            throw new CustomError({
+                statusCode: HttpStatusCodes.FORBIDDEN.code,
+                errorType: 'permissionError',
+                field: 'Usuário',
+                customMessage: 'Apenas Super Administradores podem alterar dados de um Super Administrador.',
+            });
+        }
+
+        const isSelf = String(usuarioLogado?._id) === String(id);
+        const isAdminDestaEmpresa = await this._isAdminDaEmpresaDoAlvo(usuarioLogado, targetUser);
+
         const { isSuperAdmin, isAdmin } = ensurePermission({
             usuarioLogado,
             targetId: id,
+            isOwner: isSelf || isAdminDestaEmpresa,
             empresaId: targetUser.empresa_id,
             field: 'Usuário',
             customMessage: 'Você não tem permissões para atualizar outro usuário.',
@@ -238,7 +262,16 @@ class UsuarioService {
 
         const usuarioLogado = await this.repository.buscarPorID(req.user_id);
         const isSuperAdmin = usuarioLogado?.role === 'superAdmin';
-        const isAdminEmpresa = usuarioLogado?.role === 'admin' && String(usuarioLogado?.empresa_id) === String(targetUser.empresa_id);
+        const isAdminDestaEmpresa = await this._isAdminDaEmpresaDoAlvo(usuarioLogado, targetUser);
+
+        if (usuarioLogado?.role === 'motorista') {
+            throw new CustomError({
+                statusCode: HttpStatusCodes.FORBIDDEN.code,
+                errorType: 'permissionError',
+                field: 'Usuário',
+                customMessage: 'Motoristas não possuem permissão para alterar status de contas.',
+            });
+        }
 
         if (targetUser.role === 'superAdmin' && !isSuperAdmin) {
             throw new CustomError({
@@ -249,7 +282,7 @@ class UsuarioService {
             });
         }
 
-        if (targetUser.role === 'admin' && !isSuperAdmin && !isAdminEmpresa) {
+        if (targetUser.role === 'admin' && !isSuperAdmin && !isAdminDestaEmpresa) {
             throw new CustomError({
                 statusCode: HttpStatusCodes.FORBIDDEN.code,
                 errorType: 'permissionError',
@@ -269,25 +302,51 @@ class UsuarioService {
 
         ensurePermission({
             usuarioLogado,
-            targetId: id,
+            isOwner: isAdminDestaEmpresa,
             empresaId: targetUser.empresa_id,
             field: 'Usuário',
             customMessage: 'Você não tem permissões para alterar o status deste usuário.',
         });
 
         const data = await this.repository.atualizar(id, { status: parsedData.status });
+        if (parsedData.status === 'inativo') {
+            await this.repository.removerTokens(id).catch(() => undefined);
+        }
         return data;
     }
 
     async deletar(id, req) {
-        await ValidationHelper.ensureExists(await this.repository.buscarPorID(id), 'Usuário');
+        const targetUser = await ValidationHelper.ensureExists(await this.repository.buscarPorID(id), 'Usuário');
 
         const usuarioLogado = await this.repository.buscarPorID(req.user_id);
+        if (targetUser.role === 'superAdmin' && usuarioLogado?.role !== 'superAdmin') {
+            throw new CustomError({
+                statusCode: HttpStatusCodes.FORBIDDEN.code,
+                errorType: 'permissionError',
+                field: 'Usuário',
+                customMessage: 'Apenas Super Administradores podem deletar um Super Administrador.',
+            });
+        }
+
+        const isSelf = String(usuarioLogado?._id) === String(id);
+        const isAdminDestaEmpresa = await this._isAdminDaEmpresaDoAlvo(usuarioLogado, targetUser);
+
+        if (usuarioLogado?.role === 'gestor' && !isSelf && (targetUser.role === 'admin' || targetUser.role === 'gestor')) {
+            throw new CustomError({
+                statusCode: HttpStatusCodes.FORBIDDEN.code,
+                errorType: 'permissionError',
+                field: 'Usuário',
+                customMessage: 'Gestores não podem excluir contas administrativas.',
+            });
+        }
+
         ensurePermission({
             usuarioLogado,
             targetId: id,
+            isOwner: isSelf || isAdminDestaEmpresa,
+            empresaId: targetUser.empresa_id,
             field: 'Usuário',
-            customMessage: 'Você só pode deletar sua própria conta.',
+            customMessage: 'Você só pode deletar sua própria conta ou contas da sua empresa.',
         });
 
         const data = await this.repository.deletar(id);
@@ -301,9 +360,14 @@ class UsuarioService {
         const usuario = await ValidationHelper.ensureExists(await this.repository.buscarPorID(id), 'Usuário');
 
         const usuarioLogado = await this.repository.buscarPorID(req.user_id);
+        const isSelf = String(usuarioLogado?._id) === String(id);
+        const isAdminDestaEmpresa = await this._isAdminDaEmpresaDoAlvo(usuarioLogado, usuario);
+
         ensurePermission({
             usuarioLogado,
             targetId: id,
+            isOwner: isSelf || isAdminDestaEmpresa,
+            empresaId: usuario.empresa_id,
             field: 'Usuário',
             customMessage: 'Você não tem permissões para alterar a foto deste usuário.',
         });
@@ -325,9 +389,14 @@ class UsuarioService {
         const usuario = await ValidationHelper.ensureExists(await this.repository.buscarPorID(id), 'Usuário');
 
         const usuarioLogado = await this.repository.buscarPorID(req.user_id);
+        const isSelf = String(usuarioLogado?._id) === String(id);
+        const isAdminDestaEmpresa = await this._isAdminDaEmpresaDoAlvo(usuarioLogado, usuario);
+
         ensurePermission({
             usuarioLogado,
             targetId: id,
+            isOwner: isSelf || isAdminDestaEmpresa,
+            empresaId: usuario.empresa_id,
             field: 'Usuário',
             customMessage: 'Você não tem permissões para excluir a foto deste usuário.',
         });

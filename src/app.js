@@ -41,8 +41,25 @@ app.use(helmet({
     }
 }));
 
-// Habilitando CORS
-app.use(cors());
+// Habilitando CORS (allowlist configurável via CORS_ORIGINS; aberto por padrão para compatibilidade mobile/dev)
+const corsOrigins = (process.env.CORS_ORIGINS || '')
+    .split(',')
+    .map((o) => o.trim())
+    .filter(Boolean);
+
+app.use(cors(
+    corsOrigins.length > 0
+        ? {
+            origin(origin, callback) {
+                if (!origin || corsOrigins.includes(origin)) {
+                    return callback(null, true);
+                }
+                return callback(null, false);
+            },
+            credentials: true,
+        }
+        : undefined
+));
 
 // Habilitando a compressão de respostas
 app.use(compression());

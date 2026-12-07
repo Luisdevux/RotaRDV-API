@@ -301,15 +301,26 @@ class ViagemService {
         }
 
         const filtrosOverride = {};
+        const q = req.validatedQuery || req.query || {};
+        const incluirFiliais = q.incluir_filiais === true || q.incluir_filiais === 'true' || q.incluir_filiais === '1';
 
         if (!isSuperAdmin) {
             if (isAdmin) {
-                const targetEmpresaId = req.query?.empresa_id || req.validatedQuery?.empresa_id;
-                if (targetEmpresaId) {
-                    await ValidationHelper.validarAcessoEmpresaAdmin(this.empresaRepository, usuarioLogado, targetEmpresaId);
-                    filtrosOverride.empresa_id = String(targetEmpresaId);
+                if (incluirFiliais) {
+                    const orConds = [{ admin_id: usuarioLogado._id }];
+                    if (usuarioLogado.empresa_id) {
+                        orConds.push({ _id: usuarioLogado.empresa_id }, { matriz_id: usuarioLogado.empresa_id });
+                    }
+                    const grupo = await this.empresaRepository.modelEmpresa.find({ $or: orConds }).select('_id').lean();
+                    filtrosOverride.empresa_id = grupo.map((e) => String(e._id));
                 } else {
-                    filtrosOverride.empresa_id = String(usuarioLogado.empresa_id);
+                    const targetEmpresaId = req.query?.empresa_id || req.validatedQuery?.empresa_id;
+                    if (targetEmpresaId) {
+                        await ValidationHelper.validarAcessoEmpresaAdmin(this.empresaRepository, usuarioLogado, targetEmpresaId);
+                        filtrosOverride.empresa_id = String(targetEmpresaId);
+                    } else {
+                        filtrosOverride.empresa_id = String(usuarioLogado.empresa_id);
+                    }
                 }
             } else if (isGestor) {
                 filtrosOverride.empresa_id = String(usuarioLogado.empresa_id);
@@ -317,9 +328,14 @@ class ViagemService {
                 filtrosOverride.usuario_id = String(usuarioLogado._id);
             }
         } else {
-            const { empresa_id } = req.validatedQuery || req.query || {};
+            const { empresa_id } = q;
             if (empresa_id) {
-                filtrosOverride.empresa_id = String(empresa_id);
+                if (incluirFiliais) {
+                    const filiais = await this.empresaRepository.modelEmpresa.find({ matriz_id: empresa_id }).select('_id').lean();
+                    filtrosOverride.empresa_id = [String(empresa_id), ...filiais.map((f) => String(f._id))];
+                } else {
+                    filtrosOverride.empresa_id = String(empresa_id);
+                }
             }
         }
 
@@ -335,12 +351,22 @@ class ViagemService {
 
     async criar(parsedData, req) {
         const usuarioLogado = await this.usuarioRepository.buscarPorID(req.user_id);
+        const motoristaAlvo = await this.usuarioRepository.buscarPorID(parsedData.usuario_id);
+        const targetEmpresaId = parsedData.empresa_id || motoristaAlvo.empresa_id || usuarioLogado.empresa_id || null;
 
         const isOwner = String(parsedData.usuario_id) === String(usuarioLogado._id);
+        let isAdminDestaEmpresa = false;
+        if (usuarioLogado?.role === 'admin' && targetEmpresaId) {
+            try {
+                await ValidationHelper.validarAcessoEmpresaAdmin(this.empresaRepository, usuarioLogado, targetEmpresaId);
+                isAdminDestaEmpresa = true;
+            } catch (_) {}
+        }
 
         ensurePermission({
             usuarioLogado,
-            isOwner,
+            isOwner: isOwner || isAdminDestaEmpresa,
+            empresaId: targetEmpresaId,
             field: 'Criação de Viagem',
             customMessage: 'Você não tem permissão para criar uma viagem para outro usuário.',
         });
