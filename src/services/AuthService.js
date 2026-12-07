@@ -32,7 +32,7 @@ class AuthService {
     }
 
     async login(body) {
-        const email = body.email || body.email.trim().toLowerCase();
+        const email = String(body.email || '').trim().toLowerCase();
         const userEncontrado = await this.repository.buscarPorEmail(email);
         if (!userEncontrado) {
             throw new CustomError({
@@ -254,6 +254,16 @@ class AuthService {
             });
         }
 
+        if (userEncontrado.status === 'inativo') {
+            throw new CustomError({
+                statusCode: HttpStatusCodes.FORBIDDEN.code,
+                errorType: 'forbidden',
+                field: 'Status',
+                details: [],
+                customMessage: 'Conta desativada. Entre em contato com o suporte.'
+            });
+        }
+
         // Validar a assinatura do refresh token (não apenas comparação de string)
         try {
             jwt.verify(token, process.env.JWT_SECRET_REFRESH_TOKEN);
@@ -288,6 +298,7 @@ class AuthService {
 
         const userComTokens = {
             ...userObjeto,
+            accessToken: accesstoken,
             accesstoken,
             refreshtoken
         };
@@ -371,6 +382,41 @@ class AuthService {
         }
 
         return { message: 'Senha atualizada com sucesso.' };
+    }
+
+    async alterarSenhaAutenticado(userId, senhaAtual, novaSenha) {
+        const usuario = await this.repository.modelUsuario.findById(userId).select('+senha');
+        if (!usuario) {
+            throw new CustomError({
+                statusCode: HttpStatusCodes.NOT_FOUND.code,
+                errorType: 'resourceNotFound',
+                field: 'Usuário',
+                details: [],
+                customMessage: 'Usuário não encontrado.'
+            });
+        }
+        if (!usuario.senha && usuario.authProvider === 'google') {
+            throw new CustomError({
+                statusCode: HttpStatusCodes.BAD_REQUEST.code,
+                errorType: 'invalidOperation',
+                field: 'senha_atual',
+                details: [],
+                customMessage: 'Contas vinculadas exclusivamente ao Google não possuem senha local.'
+            });
+        }
+        const confere = await bcrypt.compare(String(senhaAtual), usuario.senha);
+        if (!confere) {
+            throw new CustomError({
+                statusCode: HttpStatusCodes.UNAUTHORIZED.code,
+                errorType: 'invalidCredentials',
+                field: 'senha_atual',
+                details: [],
+                customMessage: 'A senha atual informada está incorreta.'
+            });
+        }
+        const senhaHasheada = await AuthHelper.hashPassword(String(novaSenha));
+        await this.repository.modelUsuario.findByIdAndUpdate(userId, { senha: senhaHasheada });
+        return { message: 'Senha alterada com sucesso.' };
     }
 
     // Verificar email do usuário usando token

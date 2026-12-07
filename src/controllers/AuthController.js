@@ -164,8 +164,50 @@ class AuthController {
             });
         }
 
+        const senhaForteRegex = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[\W_]).{8,}$/;
+        if (!senhaForteRegex.test(String(senha))) {
+            throw new CustomError({
+                statusCode: HttpStatusCodes.BAD_REQUEST.code,
+                errorType: 'validation',
+                field: 'senha',
+                details: [{
+                    path: 'senha',
+                    message: 'A senha deve conter pelo menos 8 caracteres, 1 letra maiúscula, 1 minúscula, 1 número e 1 caractere especial.'
+                }],
+                customMessage: 'A senha deve conter pelo menos 8 caracteres, 1 letra maiúscula, 1 minúscula, 1 número e 1 caractere especial.'
+            });
+        }
+
         const data = await this.service.atualizarSenhaToken(tokenRecuperacao, senha);
         return CommonResponse.success(res, data, HttpStatusCodes.OK.code, 'Senha atualizada com sucesso.');
+    }
+
+    alterarSenhaAutenticado = async (req, res) => {
+        const { senha_atual, nova_senha } = req.body || {};
+        if (!senha_atual || !nova_senha) {
+            throw new CustomError({
+                statusCode: HttpStatusCodes.BAD_REQUEST.code,
+                errorType: 'validation',
+                field: 'senha',
+                details: [],
+                customMessage: 'Informe a senha atual e a nova senha.'
+            });
+        }
+        const senhaForteRegex = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[\W_]).{8,}$/;
+        if (!senhaForteRegex.test(String(nova_senha))) {
+            throw new CustomError({
+                statusCode: HttpStatusCodes.BAD_REQUEST.code,
+                errorType: 'validation',
+                field: 'nova_senha',
+                details: [{
+                    path: 'nova_senha',
+                    message: 'A nova senha deve conter pelo menos 8 caracteres, 1 letra maiúscula, 1 minúscula, 1 número e 1 caractere especial.'
+                }],
+                customMessage: 'A nova senha deve conter pelo menos 8 caracteres, 1 letra maiúscula, 1 minúscula, 1 número e 1 caractere especial.'
+            });
+        }
+        const data = await this.service.alterarSenhaAutenticado(req.user_id, senha_atual, nova_senha);
+        return CommonResponse.success(res, data, HttpStatusCodes.OK.code, 'Senha alterada com sucesso.');
     }
 
     signup = async (req, res) => {

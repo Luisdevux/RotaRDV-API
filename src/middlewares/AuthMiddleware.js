@@ -47,6 +47,16 @@ class AuthMiddleware {
                 });
             }
 
+            if (tokenData.data.status === 'inativo') {
+                throw new CustomError({
+                    statusCode: 403,
+                    errorType: 'forbidden',
+                    field: 'Status',
+                    details: [],
+                    customMessage: 'Conta desativada. Entre em contato com o suporte.'
+                });
+            }
+
             // Se o token for válido, anexa o user_id à requisição
             req.user_id = decoded.id;
             next();
