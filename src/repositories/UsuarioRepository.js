@@ -121,7 +121,7 @@ class UsuarioRepository {
         }
 
         const query = req.validatedQuery || req.query;
-        const { nome, email, status, cpf, cnh, isAdmin, veiculo_id, empresa_nome, empresa_id, role, page = 1, todos = false } = query;
+        const { nome, email, status, cpf, cnh, isAdmin, veiculo_id, empresa_nome, empresa_id, role, busca, page = 1, todos = false } = query;
 
         const filterBuilder = new UsuarioFilterBuild()
             .comNome(nome)
@@ -133,7 +133,8 @@ class UsuarioRepository {
             .comVeiculoId(veiculo_id)
             .comEmpresaNome(empresa_nome)
             .comEmpresaId(empresa_id)
-            .comRole(role);
+            .comRole(role)
+            .comBusca(busca);
 
         const filtros = { ...filterBuilder.build(), ...filtrosOverride };
 

@@ -9,7 +9,30 @@ class ViagemFilterBuild {
 
     comEmpresaId(empresa_id) {
         if (empresa_id) {
-            this.filtros.empresa_id = empresa_id;
+            if (Array.isArray(empresa_id)) {
+                this.filtros.empresa_id = { $in: empresa_id };
+            } else {
+                this.filtros.empresa_id = empresa_id;
+            }
+        }
+        return this;
+    }
+
+    comBusca(busca) {
+        if (busca && busca.trim()) {
+            const escaped = busca.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+            const regex = { $regex: escaped, $options: 'i' };
+            this.filtros.$or = [
+                { 'usuario_snapshot.nome': regex },
+                { 'usuario_snapshot.email': regex },
+                { 'veiculo_snapshot.placa': regex },
+                { 'veiculo_snapshot.modelo': regex },
+                { 'origem.cidade': regex },
+                { 'origem.estado': regex },
+                { 'destino.cidade': regex },
+                { 'destino.estado': regex },
+                { descricao: regex },
+            ];
         }
         return this;
     }

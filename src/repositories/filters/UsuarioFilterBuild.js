@@ -113,6 +113,29 @@ class UsuarioFilterBuild {
         return this;
     }
 
+    comBusca(busca) {
+        if (busca && busca.trim()) {
+            const trimmed = busca.trim();
+            const escaped = trimmed.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+            const regex = { $regex: escaped, $options: 'i' };
+            const digits = trimmed.replace(/\D/g, '');
+            const orClause = [
+                { nome: regex },
+                { email: regex },
+                { telefone: regex },
+                { 'empresa.cargo': regex },
+            ];
+            if (digits.length >= 2) {
+                const digitsRegex = { $regex: digits, $options: 'i' };
+                orClause.push({ cpf: digitsRegex }, { cnh: digitsRegex });
+            } else {
+                orClause.push({ cpf: regex }, { cnh: regex });
+            }
+            this.filtros.$or = orClause;
+        }
+        return this;
+    }
+
     build() {
         return this.filtros;
     }

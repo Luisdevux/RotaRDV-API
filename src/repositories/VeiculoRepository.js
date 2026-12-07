@@ -40,7 +40,7 @@ class VeiculoRepository {
         }
 
         const query = req.validatedQuery || req.query;
-        const { placa, modelo, reboque_placa, reboque_modelo, status, page = 1, todos = false } = query;
+        const { placa, modelo, reboque_placa, reboque_modelo, status, busca, page = 1, todos = false } = query;
         const _id = filtrosOverride._id || query._id;
         const empresa_id = filtrosOverride.empresa_id || query.empresa_id;
 
@@ -51,7 +51,8 @@ class VeiculoRepository {
             .comPlaca(placa)
             .comModelo(modelo)
             .comReboquePlaca(reboque_placa)
-            .comReboqueModelo(reboque_modelo);
+            .comReboqueModelo(reboque_modelo)
+            .comBusca(busca);
 
         const filtros = filterBuilder.build();
 

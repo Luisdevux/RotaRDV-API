@@ -55,7 +55,7 @@ class ViagemRepository {
         }
 
         const query = req.validatedQuery || req.query || {};
-        const { veiculo_id, status, data_inicio, data_fim, page = 1, todos = false } = query;
+        const { veiculo_id, status, data_inicio, data_fim, busca, page = 1, todos = false } = query;
         const usuario_id = filtrosOverride.usuario_id || query.usuario_id;
         const empresa_id = filtrosOverride.empresa_id || query.empresa_id;
 
@@ -64,7 +64,8 @@ class ViagemRepository {
             .comUsuarioId(usuario_id)
             .comVeiculoId(veiculo_id)
             .comStatus(status)
-            .comDataRange(data_inicio, data_fim);
+            .comDataRange(data_inicio, data_fim)
+            .comBusca(busca);
 
         const filtros = filterBuilder.build();
 

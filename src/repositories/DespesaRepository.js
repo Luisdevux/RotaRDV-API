@@ -35,12 +35,28 @@ class DespesaRepository {
         }
 
         const query = req.validatedQuery || req.query || {};
-        const { tipo, data_inicio, data_fim, page = 1, limite = 10, todos = false } = query;
-        const viagem_id = filtrosOverride.viagem_id || query.viagem_id;
+        const {
+            tipo,
+            tipo_combustivel,
+            sem_comprovante,
+            busca,
+            valor_min,
+            valor_max,
+            data_inicio,
+            data_fim,
+            page = 1,
+            limite = 10,
+            todos = false
+        } = query;
+        const viagem_id = filtrosOverride.viagem_id !== undefined ? filtrosOverride.viagem_id : query.viagem_id;
 
         const filtro = new DespesaFilterBuild()
             .comViagemId(viagem_id)
             .comTipo(tipo)
+            .comTipoCombustivel(tipo_combustivel)
+            .comSemComprovante(sem_comprovante)
+            .comValorEntre(valor_min, valor_max)
+            .comBusca(busca, filtrosOverride._buscaViagemIds)
             .comDataEntre(data_inicio, data_fim)
             .build();
 

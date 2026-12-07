@@ -66,6 +66,21 @@ class VeiculoFilterBuild {
         return this;
     }
 
+    comBusca(busca) {
+        if (busca && busca.trim()) {
+            const escaped = busca.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+            const regex = { $regex: escaped, $options: 'i' };
+            this.filtros.$or = [
+                { placa: regex },
+                { modelo: regex },
+                { combustivel_preferencial: regex },
+                { 'reboque.modelo': regex },
+                { 'reboque.placas': regex },
+            ];
+        }
+        return this;
+    }
+
     build() {
         return this.filtros;
     }

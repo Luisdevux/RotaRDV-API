@@ -9,8 +9,15 @@ export const ViagemQuerySchema = z.object({
         .preprocess((val) => val === 'true' || val === true || val === '1' || val === 1, z.boolean())
         .optional(),
     empresa_id: z.string().optional(),
+    incluir_filiais: z
+        .preprocess((val) => val === 'true' || val === true || val === '1' || val === 1, z.boolean())
+        .optional(),
     usuario_id: z.string().optional(),
     veiculo_id: z.string().optional(),
+    busca: z
+        .string()
+        .optional()
+        .transform((val) => val?.trim()),
     status: z
         .preprocess((val) => (val === 'concluida' ? 'concluída' : val), z.enum(['em_andamento', 'concluída', 'cancelada']))
         .optional(),

@@ -32,6 +32,10 @@ export const EmpresaQuerySchema = z.object({
         .string()
         .optional()
         .transform((val) => val?.trim().toUpperCase()),
+    busca: z
+        .string()
+        .optional()
+        .transform((val) => val?.trim()),
     page: z
         .string()
         .optional()
