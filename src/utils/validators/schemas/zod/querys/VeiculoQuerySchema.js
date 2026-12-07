@@ -37,6 +37,10 @@ export const VeiculoQuerySchema = z.object({
     status: z
         .enum(['ativo', 'inativo'])
         .optional(),
+    busca: z
+        .string()
+        .optional()
+        .transform((val) => val?.trim()),
     page: z
         .string()
         .optional()

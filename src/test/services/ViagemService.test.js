@@ -421,7 +421,7 @@ describe('Unitário: ViagemService (Regras de Negócio de Viagens)', () => {
 
         it('deve permitir que usuário admin delete viagem', async () => {
             const admin = await criarUsuario({ role: 'admin' });
-            const viagem = await criarViagem();
+            const viagem = await criarViagem({ empresa_id: admin.empresa_id });
 
             const resultado = await service.deletar(viagem._id, { user_id: admin._id });
             expect(resultado).toBeDefined();

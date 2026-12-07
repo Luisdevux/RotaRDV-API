@@ -83,6 +83,7 @@ class EmpresaRepository {
             cidade,
             estado,
             admin_id,
+            busca,
             page = 1,
             todos = false
         } = query;
@@ -100,9 +101,34 @@ class EmpresaRepository {
             .comAdminId(admin_id);
 
         const filtros = filterBuilder.build();
+        const andClauses = [];
 
         if (filtrosOverride.$or) {
-            filtros.$or = filtrosOverride.$or;
+            andClauses.push({ $or: filtrosOverride.$or });
+        }
+
+        if (busca && busca.trim()) {
+            const trimmed = busca.trim();
+            const escaped = trimmed.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+            const cleanDoc = trimmed.replace(/[.\-/]/g, '').toUpperCase();
+            const regex = { $regex: escaped, $options: 'i' };
+            const orBusca = [
+                { nome_empresa: regex },
+                { email: regex },
+                { cnpj: regex },
+                { 'endereco.cidade': regex },
+                { 'endereco.estado': regex },
+            ];
+            if (cleanDoc && cleanDoc !== trimmed.toUpperCase()) {
+                orBusca.push({ cnpj: { $regex: cleanDoc, $options: 'i' } });
+            }
+            andClauses.push({ $or: orBusca });
+        }
+
+        if (andClauses.length === 1) {
+            filtros.$or = andClauses[0].$or;
+        } else if (andClauses.length > 1) {
+            filtros.$and = andClauses;
         }
 
         if (todos || parseInt(query.limite, 10) === 0) {

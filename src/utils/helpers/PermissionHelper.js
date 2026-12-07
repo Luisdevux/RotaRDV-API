@@ -20,9 +20,12 @@ function ensurePermission({
         ? (isOwner || isSelf)
         : isSelf;
 
-    const isCompanyStaff = empresaId
-        ? ((usuarioLogado?.role === 'gestor' || usuarioLogado?.role === 'admin') && String(usuarioLogado?.empresa_id) === String(empresaId))
-        : (usuarioLogado?.role === 'gestor' || usuarioLogado?.role === 'admin');
+    const isCompanyStaff = Boolean(
+        empresaId &&
+        usuarioLogado?.empresa_id &&
+        (usuarioLogado?.role === 'gestor' || usuarioLogado?.role === 'admin') &&
+        String(usuarioLogado.empresa_id) === String(empresaId)
+    );
 
     if (!isSuperAdmin && !isDriver && !isCompanyStaff) {
         throw new CustomError({

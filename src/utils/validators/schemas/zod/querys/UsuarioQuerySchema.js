@@ -43,6 +43,10 @@ export const UsuarioQuerySchema = z.object({
         .string()
         .optional()
         .transform((val) => val?.trim()),
+    busca: z
+        .string()
+        .optional()
+        .transform((val) => val?.trim()),
     veiculo_id: z
         .string()
         .optional(),

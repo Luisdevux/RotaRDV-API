@@ -1,5 +1,7 @@
 // src/utils/validators/domain/DespesaDomainValidator.js
 
+import DateHelper from '../../helpers/DateHelper.js';
+
 /**
  * Validador unificado de regras e invariantes de domínio para despesas.
  * Utilizado de forma centralizada tanto pelos endpoints REST quanto pelo pipeline de Sincronização.
@@ -41,8 +43,8 @@ class DespesaDomainValidator {
             return { valido: false, motivo: 'A data da despesa é obrigatória.', campo: 'data' };
         }
 
-        const dataDespesa = new Date(despesa.data);
-        if (isNaN(dataDespesa.getTime())) {
+        const dataDespesa = DateHelper.parseFlexibleDate(despesa.data);
+        if (!dataDespesa || isNaN(dataDespesa.getTime())) {
             return { valido: false, motivo: 'Formato de data da despesa inválido.', campo: 'data' };
         }
 
@@ -69,8 +71,11 @@ class DespesaDomainValidator {
 
             // A data da despesa não pode ser anterior ao início da viagem (com 60s de tolerância para concorrência)
             if (viagem.data_inicio) {
-                const dataInicioViagem = new Date(viagem.data_inicio);
-                if (dataDespesa.getTime() < dataInicioViagem.getTime() - 60000) {
+                const rawInicio = typeof viagem.get === 'function'
+                    ? (viagem.get('data_inicio', null, { getters: false }) || viagem.data_inicio)
+                    : viagem.data_inicio;
+                const dataInicioViagem = DateHelper.parseFlexibleDate(rawInicio);
+                if (dataInicioViagem && dataDespesa.getTime() < dataInicioViagem.getTime() - 60000) {
                     return {
                         valido: false,
                         motivo: 'A data da despesa não pode ser anterior à data de início da viagem.',

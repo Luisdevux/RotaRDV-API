@@ -16,12 +16,13 @@ import viagemRoutes from './viagemRoutes.js';
 import despesaRoutes from './despesaRoutes.js';
 import empresaRoutes from './empresaRoutes.js';
 import syncRoutes from './syncRoutes.js';
+import analyticsRoutes from './analyticsRoutes.js';
 
 dotenv.config();
 
 const routes = (app) => {
-    // Middleware de log, se ativado
-    if (process.env.DEBUGLOG) {
+    // Middleware de log, se ativado explicitamente (evita string "false" truthy)
+    if (process.env.DEBUGLOG === 'true' || process.env.DEBUGLOG === '1') {
         app.use(logRoutes);
     }
 
@@ -57,7 +58,8 @@ const routes = (app) => {
         veiculoRoutes,
         viagemRoutes,
         despesaRoutes,
-        syncRoutes
+        syncRoutes,
+        analyticsRoutes
     );
 };
 

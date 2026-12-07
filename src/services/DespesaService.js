@@ -23,20 +23,19 @@ class DespesaService {
         }
 
         const isOwner = String(viagem.usuario_id?._id || viagem.usuario_id) === String(usuarioLogado?._id);
-        const isGestorDaEmpresa = usuarioLogado?.role === 'gestor' &&
-            (!viagem.empresa_id || String(usuarioLogado?.empresa_id) === String(viagem.empresa_id));
+        const isGestorDaEmpresa = Boolean(
+            usuarioLogado?.role === 'gestor' &&
+            viagem.empresa_id &&
+            String(usuarioLogado?.empresa_id) === String(viagem.empresa_id)
+        );
 
         let isAdminDestaEmpresa = false;
-        if (usuarioLogado?.role === 'admin' || usuarioLogado?.isAdmin) {
-            if (!viagem.empresa_id) {
+        if (usuarioLogado?.role === 'admin' && viagem.empresa_id) {
+            try {
+                await ValidationHelper.validarAcessoEmpresaAdmin(this.empresaRepository, usuarioLogado, viagem.empresa_id);
                 isAdminDestaEmpresa = true;
-            } else {
-                try {
-                    await ValidationHelper.validarAcessoEmpresaAdmin(this.empresaRepository, usuarioLogado, viagem.empresa_id);
-                    isAdminDestaEmpresa = true;
-                } catch (_) {
-                    isAdminDestaEmpresa = false;
-                }
+            } catch (_) {
+                isAdminDestaEmpresa = false;
             }
         }
 
@@ -98,19 +97,27 @@ class DespesaService {
         }
 
         const filtrosOverride = {};
+        const query = req.validatedQuery || req.query || {};
+        const { viagem_id, empresa_id, usuario_id, veiculo_id, busca, incluir_viagem, incluir_filiais } = query;
+
+        const viagemFiltroBase = {};
+        if (usuario_id) viagemFiltroBase.usuario_id = usuario_id;
+        if (veiculo_id) viagemFiltroBase.veiculo_id = veiculo_id;
 
         if (isSuperAdmin) {
-            // Super Admin: Se empresa_id for informado via query, filtra as despesas das viagens dessa empresa
-            const { viagem_id, empresa_id } = req.validatedQuery || req.query || {};
             if (empresa_id && !viagem_id) {
-                const viagens = await this.viagemRepository.modelViagem.find({ empresa_id }).select('_id');
-                const viagensIds = viagens.map(v => v._id);
-                filtrosOverride.viagem_id = { $in: viagensIds };
+                if (incluir_filiais) {
+                    const filiais = await this.empresaRepository.modelEmpresa.find({ matriz_id: empresa_id }).select('_id').lean();
+                    viagemFiltroBase.empresa_id = { $in: [empresa_id, ...filiais.map((f) => f._id)] };
+                } else {
+                    viagemFiltroBase.empresa_id = empresa_id;
+                }
+            }
+            if (!viagem_id && (viagemFiltroBase.empresa_id || usuario_id || veiculo_id)) {
+                const viagens = await this.viagemRepository.modelViagem.find(viagemFiltroBase).select('_id').lean();
+                filtrosOverride.viagem_id = { $in: viagens.map((v) => v._id) };
             }
         } else if (isAdmin || isGestor) {
-            // Usuário com papel de Admin ou Gestor visualiza despesas das viagens pertencentes à sua empresa (ou filial selecionada)
-            const { viagem_id, empresa_id } = req.validatedQuery || req.query || {};
-
             if (viagem_id) {
                 const viagem = await ValidationHelper.ensureExists(await this.viagemRepository.buscarPorID(viagem_id), 'Viagem');
                 if (isGestor && String(viagem.empresa_id) !== String(usuarioLogado.empresa_id)) {
@@ -125,24 +132,29 @@ class DespesaService {
                     await ValidationHelper.validarAcessoEmpresaAdmin(this.empresaRepository, usuarioLogado, viagem.empresa_id);
                 }
             } else {
-                let targetEmpresaId = usuarioLogado.empresa_id;
-                if (isAdmin && empresa_id) {
-                    await ValidationHelper.validarAcessoEmpresaAdmin(this.empresaRepository, usuarioLogado, empresa_id);
-                    targetEmpresaId = empresa_id;
+                if (isAdmin && incluir_filiais) {
+                    const orConds = [{ admin_id: usuarioLogado._id }];
+                    if (usuarioLogado.empresa_id) {
+                        orConds.push({ _id: usuarioLogado.empresa_id }, { matriz_id: usuarioLogado.empresa_id });
+                    }
+                    const empresasGrupo = await this.empresaRepository.modelEmpresa.find({ $or: orConds }).select('_id').lean();
+                    viagemFiltroBase.empresa_id = { $in: empresasGrupo.map((e) => e._id) };
+                } else {
+                    let targetEmpresaId = usuarioLogado.empresa_id;
+                    if (isAdmin && empresa_id) {
+                        await ValidationHelper.validarAcessoEmpresaAdmin(this.empresaRepository, usuarioLogado, empresa_id);
+                        targetEmpresaId = empresa_id;
+                    }
+                    viagemFiltroBase.empresa_id = targetEmpresaId;
                 }
-                const viagens = await this.viagemRepository.modelViagem.find({ empresa_id: targetEmpresaId }).select('_id');
-                const viagensIds = viagens.map(v => v._id);
-                filtrosOverride.viagem_id = { $in: viagensIds };
+                const viagens = await this.viagemRepository.modelViagem.find(viagemFiltroBase).select('_id').lean();
+                filtrosOverride.viagem_id = { $in: viagens.map((v) => v._id) };
             }
         } else {
             // Motorista: visualiza apenas as despesas de suas próprias viagens
-            const { viagem_id } = req.validatedQuery || req.query;
-
             if (!viagem_id) {
-                // Sincronização offline-first: Retorna despesas de todas as viagens do motorista
-                const viagens = await this.viagemRepository.modelViagem.find({ usuario_id: usuarioLogado._id }).select('_id');
-                const viagensIds = viagens.map(v => v._id);
-                filtrosOverride.viagem_id = { $in: viagensIds };
+                const viagens = await this.viagemRepository.modelViagem.find({ usuario_id: usuarioLogado._id }).select('_id').lean();
+                filtrosOverride.viagem_id = { $in: viagens.map((v) => v._id) };
             } else {
                 const viagem = await ValidationHelper.ensureExists(await this.viagemRepository.buscarPorID(viagem_id), 'Viagem');
                 if (String(viagem.usuario_id._id || viagem.usuario_id) !== String(usuarioLogado._id)) {
@@ -156,7 +168,44 @@ class DespesaService {
             }
         }
 
-        return await this.repository.listar(req, filtrosOverride);
+        // Se busca textual foi informada, inclui viagens cujo motorista/placa/cidade batem com o termo (escopo já restrito)
+        if (busca && busca.trim()) {
+            const escaped = busca.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+            const regex = { $regex: escaped, $options: 'i' };
+            const searchQuery = {
+                ...viagemFiltroBase,
+                ...(filtrosOverride.viagem_id?.$in ? { _id: { $in: filtrosOverride.viagem_id.$in } } : {}),
+                ...(viagem_id ? { _id: viagem_id } : {}),
+                $or: [
+                    { 'usuario_snapshot.nome': regex },
+                    { 'usuario_snapshot.email': regex },
+                    { 'veiculo_snapshot.placa': regex },
+                    { 'veiculo_snapshot.modelo': regex },
+                    { 'origem.cidade': regex },
+                    { 'destino.cidade': regex },
+                ],
+            };
+            const matchedViagens = await this.viagemRepository.modelViagem.find(searchQuery).select('_id').lean();
+            filtrosOverride._buscaViagemIds = matchedViagens.map((v) => v._id);
+        }
+
+        const resultado = await this.repository.listar(req, filtrosOverride);
+
+        // Opcional: anexa resumo da viagem em 1 query em lote (evita overfetching de todas as viagens no painel web)
+        if (incluir_viagem && resultado?.docs?.length > 0) {
+            const uniqueViagemIds = Array.from(new Set(resultado.docs.map((d) => String(d.viagem_id)).filter(Boolean)));
+            const viagensDocs = await this.viagemRepository.modelViagem
+                .find({ _id: { $in: uniqueViagemIds } })
+                .select('_id status data_inicio data_fim origem destino usuario_snapshot veiculo_snapshot usuario_id veiculo_id empresa_id')
+                .lean();
+            const mapViagens = new Map(viagensDocs.map((v) => [String(v._id), v]));
+            resultado.docs = resultado.docs.map((doc) => ({
+                ...doc,
+                viagem_resumo: mapViagens.get(String(doc.viagem_id)) || null,
+            }));
+        }
+
+        return resultado;
     }
 
     async deletar(id, req) {
