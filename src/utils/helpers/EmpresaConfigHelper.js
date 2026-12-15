@@ -1,14 +1,31 @@
 // src/utils/helpers/EmpresaConfigHelper.js
 
+function envInt(name, fallback, min, max) {
+    const raw = process.env[name];
+    if (raw === undefined || raw === null || String(raw).trim() === '') return fallback;
+    const n = Number.parseInt(raw, 10);
+    if (!Number.isFinite(n)) return fallback;
+    return Math.min(max, Math.max(min, n));
+}
+
+function envBool(name, fallback) {
+    const raw = process.env[name];
+    if (raw === undefined || raw === null || String(raw).trim() === '') return fallback;
+    const norm = String(raw).trim().toLowerCase();
+    if (['true', '1', 'yes', 'sim'].includes(norm)) return true;
+    if (['false', '0', 'no', 'nao'].includes(norm)) return false;
+    return fallback;
+}
+
 /**
  * Defaults legais e operacionais multi-tenant (Lei 13.103/2015 / CLT arts. 235-A a 235-H).
- * Todas as regras são parametrizáveis por empresa via Empresa.configuracoes.
+ * Todas as regras são parametrizáveis via variáveis de ambiente (fallback global) e por empresa em Empresa.configuracoes.
  */
 export function getDefaultEmpresaConfiguracoes() {
     return {
-        timezone: 'America/Porto_Velho',
+        timezone: process.env.DEFAULT_TIMEZONE || 'America/Porto_Velho',
         rdv: {
-            dia_inicio_ciclo: 21,
+            dia_inicio_ciclo: envInt('RDV_DEFAULT_DIA_INICIO_CICLO', 21, 1, 28),
             refeicao_minima_minutos: 60,
             interjornada_minima_minutos: 660,
             max_direcao_continua_minutos: 330,
@@ -33,6 +50,15 @@ export function getDefaultEmpresaConfiguracoes() {
                 { codigo: '9_EIXOS', label: '9 Eixos', eixos: 9 },
             ],
             metas_gerais_por_regime: [],
+        },
+        rastreamento: {
+            ativo: envBool('GPS_DEFAULT_ATIVO', true),
+            intervalo_segundos: envInt('GPS_DEFAULT_INTERVALO_SEGUNDOS', 60, 15, 600),
+            distancia_minima_metros: envInt('GPS_DEFAULT_DISTANCIA_MINIMA_METROS', 250, 50, 5000),
+            precisao_maxima_metros: envInt('GPS_DEFAULT_PRECISAO_MAXIMA_METROS', 100, 10, 500),
+            tolerancia_desvio_km_percentual: envInt('GPS_DEFAULT_TOLERANCIA_DESVIO_KM_PCT', 15, 1, 100),
+            velocidade_alerta_kmh: envInt('GPS_DEFAULT_VELOCIDADE_ALERTA_KMH', 85, 30, 140),
+            tempo_minimo_parada_minutos: envInt('GPS_DEFAULT_TEMPO_MINIMO_PARADA_MIN', 15, 5, 180),
         },
     };
 }

@@ -13,6 +13,7 @@ import authRoutes from './authRoutes.js';
 import usuarioRoutes from './usuarioRoutes.js';
 import veiculoRoutes from './veiculoRoutes.js';
 import viagemRoutes from './viagemRoutes.js';
+import rotaAuditoriaRoutes from './rotaAuditoriaRoutes.js';
 import despesaRoutes from './despesaRoutes.js';
 import empresaRoutes from './empresaRoutes.js';
 import syncRoutes from './syncRoutes.js';
@@ -56,12 +57,13 @@ const routes = (app) => {
 
     // Registra todas as rotas
     app.use(
-        express.json(),
+        express.json({ limit: '1mb' }),
         authRoutes,
         usuarioRoutes,
         empresaRoutes,
         veiculoRoutes,
         viagemRoutes,
+        rotaAuditoriaRoutes,
         despesaRoutes,
         syncRoutes,
         analyticsRoutes,

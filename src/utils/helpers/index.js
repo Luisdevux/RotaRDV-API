@@ -18,3 +18,8 @@ export {
     calcularCicloReferencia,
     obterIntervaloCiclo,
 } from './EmpresaConfigHelper.js';
+export {
+    sanitizarChaveNfe,
+    isValidChaveNfe,
+    parseChaveNfe,
+} from './ChaveNfeHelper.js';

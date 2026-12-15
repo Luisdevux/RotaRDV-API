@@ -16,6 +16,7 @@ import AuditService from './AuditService.js';
 import MediaMetaService from './MediaMetaService.js';
 import ViagemDomainValidator from '../utils/validators/domain/ViagemDomainValidator.js';
 import '../models/Despesa.js';
+import PontoGps from '../models/PontoGps.js';
 
 class ViagemService {
     constructor() {
@@ -788,7 +789,10 @@ class ViagemService {
         });
 
         const antesDelecao = viagem.toObject ? viagem.toObject({ getters: false }) : viagem;
-        await mongoose.model('despesas').deleteMany({ viagem_id: id });
+        await Promise.all([
+            mongoose.model('despesas').deleteMany({ viagem_id: id }),
+            PontoGps.deleteMany({ viagem_id: id }),
+        ]);
         const data = await this.repository.deletar(id);
 
         await AuditService.registrar({

@@ -38,6 +38,41 @@ const despesaSchema = new mongoose.Schema({
         default: "",
         trim: true
     },
+    chave_nfe: {
+        type: String,
+        default: "",
+        trim: true,
+        index: true
+    },
+    cnpj_fornecedor: {
+        type: String,
+        default: "",
+        trim: true
+    },
+    origem_leitura: {
+        type: String,
+        enum: ["MANUAL", "QR_CODE", "OCR"],
+        default: "MANUAL"
+    },
+    localizacao: {
+        latitude: {
+            type: Number,
+            default: null,
+            min: -90,
+            max: 90
+        },
+        longitude: {
+            type: Number,
+            default: null,
+            min: -180,
+            max: 180
+        },
+        precisao: {
+            type: Number,
+            default: null,
+            min: 0
+        }
+    },
     descricao: {
         type: String,
         default: ""

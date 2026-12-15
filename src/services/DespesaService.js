@@ -10,6 +10,8 @@ import {
     HttpStatusCodes,
     ValidationHelper,
     resolverConfiguracoesEmpresa,
+    sanitizarChaveNfe,
+    parseChaveNfe,
 } from '../utils/helpers/index.js';
 
 import DespesaDomainValidator from '../utils/validators/domain/DespesaDomainValidator.js';
@@ -21,6 +23,26 @@ class DespesaService {
         this.usuarioRepository = new UsuarioRepository();
         this.empresaRepository = new EmpresaRepository();
         this.uploadService = new UploadService();
+    }
+
+    async _buscarChaveNfeDuplicada(chaveNfe, empresaId, excludeDespesaId = null) {
+        const chaveLimpa = sanitizarChaveNfe(chaveNfe);
+        if (!chaveLimpa) return null;
+
+        const filtro = { chave_nfe: chaveLimpa };
+        if (excludeDespesaId) {
+            filtro._id = { $ne: String(excludeDespesaId) };
+        }
+        const candidatas = await this.repository.modelDespesa.find(filtro).select('_id viagem_id').lean();
+        if (candidatas.length === 0) return null;
+        if (!empresaId) return candidatas[0];
+
+        const viagemIds = candidatas.map((c) => c.viagem_id);
+        const viagemMesmaEmpresa = await this.viagemRepository.modelViagem
+            .findOne({ _id: { $in: viagemIds }, empresa_id: empresaId })
+            .select('_id')
+            .lean();
+        return viagemMesmaEmpresa ? candidatas.find((c) => String(c.viagem_id) === String(viagemMesmaEmpresa._id)) : null;
     }
 
     async _verificarAcessoViagem(usuarioLogado, viagem, { field = 'Viagem', customMessage = 'Você não tem permissão para acessar esta despesa.' } = {}) {
@@ -98,13 +120,41 @@ class DespesaService {
             });
         }
 
+        // Normaliza chave NF-e/NFC-e (44 dígitos), autopreenche nota/CNPJ e impede cupom duplicado na empresa
+        if (dados.chave_nfe) {
+            const parsedChave = parseChaveNfe(dados.chave_nfe);
+            if (!parsedChave) {
+                throw new CustomError({
+                    statusCode: HttpStatusCodes.BAD_REQUEST.code,
+                    errorType: 'validation',
+                    field: 'chave_nfe',
+                    details: [{ path: 'chave_nfe', message: 'Chave de acesso NF-e/NFC-e inválida (Módulo 11).' }],
+                    customMessage: 'Chave de acesso NF-e/NFC-e inválida.',
+                });
+            }
+            dados.chave_nfe = parsedChave.chave_nfe;
+            if (!dados.numero_nota) dados.numero_nota = parsedChave.numero_nota;
+            if (!dados.cnpj_fornecedor) dados.cnpj_fornecedor = parsedChave.cnpj_fornecedor;
+
+            const duplicada = await this._buscarChaveNfeDuplicada(dados.chave_nfe, viagem.empresa_id, null);
+            if (duplicada) {
+                throw new CustomError({
+                    statusCode: HttpStatusCodes.CONFLICT.code,
+                    errorType: 'duplicateEntry',
+                    field: 'chave_nfe',
+                    details: [{ path: 'chave_nfe', message: 'Este cupom fiscal (chave NF-e/NFC-e) já foi lançado em outra despesa.' }],
+                    customMessage: 'Cupom fiscal já lançado anteriormente nesta empresa (chave NF-e duplicada).',
+                });
+            }
+        }
+
         // Bloqueia spoofing de status de auditoria na criação (sempre nasce pendente)
         dados.status_auditoria = 'pendente';
         delete dados.auditoria;
 
         const criada = await this.repository.criar(dados);
 
-        // Atualiza o último local de abastecimento do veículo para facilitar o próximo ciclo/envelope (Doc 38)
+        // Atualiza o último local de abastecimento do veículo para facilitar o próximo ciclo/relatório consolidado
         if (dados.tipo === 'ABASTECIMENTO' && dados.local && String(dados.local).trim()) {
             const veiculoId = viagem.veiculo_id?._id || viagem.veiculo_id;
             if (veiculoId) {
@@ -171,6 +221,34 @@ class DespesaService {
                 details: [{ path: campo, message: validacao.motivo }],
                 customMessage: validacao.motivo,
             });
+        }
+
+        if (updates.chave_nfe) {
+            const parsedChave = parseChaveNfe(updates.chave_nfe);
+            if (!parsedChave) {
+                throw new CustomError({
+                    statusCode: HttpStatusCodes.BAD_REQUEST.code,
+                    errorType: 'validation',
+                    field: 'chave_nfe',
+                    details: [{ path: 'chave_nfe', message: 'Chave de acesso NF-e/NFC-e inválida (Módulo 11).' }],
+                    customMessage: 'Chave de acesso NF-e/NFC-e inválida.',
+                });
+            }
+            updates.chave_nfe = parsedChave.chave_nfe;
+            if (!updates.numero_nota && !rawOriginal.numero_nota) updates.numero_nota = parsedChave.numero_nota;
+            if (!updates.cnpj_fornecedor && !rawOriginal.cnpj_fornecedor) updates.cnpj_fornecedor = parsedChave.cnpj_fornecedor;
+            const duplicada = await this._buscarChaveNfeDuplicada(updates.chave_nfe, viagem.empresa_id, despesaOriginal._id);
+            if (duplicada) {
+                throw new CustomError({
+                    statusCode: HttpStatusCodes.CONFLICT.code,
+                    errorType: 'duplicateEntry',
+                    field: 'chave_nfe',
+                    details: [{ path: 'chave_nfe', message: 'Este cupom fiscal (chave NF-e/NFC-e) já foi lançado em outra despesa.' }],
+                    customMessage: 'Cupom fiscal já lançado anteriormente nesta empresa (chave NF-e duplicada).',
+                });
+            }
+        } else if (updates.chave_nfe === '') {
+            updates.chave_nfe = '';
         }
 
         // Usa coleção nativa para atualizar campos de discriminators com segurança

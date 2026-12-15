@@ -87,6 +87,15 @@ const configuracoesEmpresaSchema = new mongoose.Schema({
             default: () => [],
         },
     },
+    rastreamento: {
+        ativo: { type: Boolean, default: true },
+        intervalo_segundos: { type: Number, default: 60, min: 15, max: 600 },
+        distancia_minima_metros: { type: Number, default: 250, min: 50, max: 5000 },
+        precisao_maxima_metros: { type: Number, default: 100, min: 10, max: 500 },
+        tolerancia_desvio_km_percentual: { type: Number, default: 15, min: 1, max: 100 },
+        velocidade_alerta_kmh: { type: Number, default: 85, min: 30, max: 140 },
+        tempo_minimo_parada_minutos: { type: Number, default: 15, min: 5, max: 180 },
+    },
 }, { _id: false });
 
 class Empresa {

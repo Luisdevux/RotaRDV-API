@@ -1,10 +1,6 @@
 // src/repositories/filters/DespesaFilterBuild.js
 
-import { DateHelper } from '../../utils/helpers/index.js';
-
-function escapeRegex(value) {
-    return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
+import { DateHelper, escapeRegex } from '../../utils/helpers/index.js';
 
 class DespesaFilterBuild {
     constructor() {
@@ -88,6 +84,8 @@ class DespesaFilterBuild {
             const orClause = [
                 { local: regex },
                 { numero_nota: regex },
+                { chave_nfe: regex },
+                { cnpj_fornecedor: regex },
                 { descricao: regex },
                 { oficina_nome: regex },
                 { praca_nome: regex },

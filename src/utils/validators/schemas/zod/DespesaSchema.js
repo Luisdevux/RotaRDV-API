@@ -1,7 +1,20 @@
 // src/utils/validators/schemas/zod/DespesaSchema.js
 
 import { z } from 'zod';
-import { DateHelper } from '../../../helpers/index.js';
+import { DateHelper, isValidChaveNfe, sanitizarChaveNfe } from '../../../helpers/index.js';
+
+const localizacaoSchema = z.object({
+    latitude: z.coerce.number().min(-90).max(90),
+    longitude: z.coerce.number().min(-180).max(180),
+    precisao: z.coerce.number().min(0).optional().nullable(),
+}).optional().nullable();
+
+const chaveNfeFieldSchema = z.preprocess(
+    (val) => (typeof val === 'string' ? sanitizarChaveNfe(val) : val),
+    z.string().refine((val) => !val || isValidChaveNfe(val), {
+        message: 'Chave de acesso NF-e/NFC-e inválida (deve conter 44 dígitos válidos pelo Módulo 11).',
+    })
+).optional();
 
 // Schema Base
 const viagemIdSchema = z.string().refine(
@@ -27,6 +40,10 @@ const baseDespesaSchema = z.object({
     }),
     local: z.string().optional(),
     numero_nota: z.string().trim().max(80).optional(),
+    chave_nfe: chaveNfeFieldSchema,
+    cnpj_fornecedor: z.string().trim().max(20).optional(),
+    origem_leitura: z.enum(['MANUAL', 'QR_CODE', 'OCR']).optional().default('MANUAL'),
+    localizacao: localizacaoSchema,
     descricao: z.string().optional(),
     foto_anexo: z.string().optional(),
     pago_pelo_motorista: z.boolean().optional().default(false)
@@ -100,6 +117,10 @@ const DespesaUpdateSchema = z.object({
     data: DateUpdateFlexible.optional(),
     local: z.string().optional(),
     numero_nota: z.string().trim().max(80).optional(),
+    chave_nfe: chaveNfeFieldSchema,
+    cnpj_fornecedor: z.string().trim().max(20).optional(),
+    origem_leitura: z.enum(['MANUAL', 'QR_CODE', 'OCR']).optional(),
+    localizacao: localizacaoSchema,
     descricao: z.string().optional(),
     litros: z.number().positive("Litros devem ser maiores que zero.").optional(),
     valor_litro: z.number().positive("Valor por litro deve ser maior que zero.").optional(),

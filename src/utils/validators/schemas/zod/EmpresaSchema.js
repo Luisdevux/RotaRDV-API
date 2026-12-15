@@ -61,6 +61,15 @@ const ConfiguracoesEmpresaSchema = z.object({
         configuracoes_eixos: z.array(ConfiguracaoEixoSchema).optional(),
         metas_gerais_por_regime: z.array(MetaGeralRegimeSchema).optional(),
     }).optional(),
+    rastreamento: z.object({
+        ativo: z.boolean().optional(),
+        intervalo_segundos: z.coerce.number().int().min(15).max(600).optional(),
+        distancia_minima_metros: z.coerce.number().int().min(50).max(5000).optional(),
+        precisao_maxima_metros: z.coerce.number().int().min(10).max(500).optional(),
+        tolerancia_desvio_km_percentual: z.coerce.number().min(1).max(100).optional(),
+        velocidade_alerta_kmh: z.coerce.number().min(30).max(140).optional(),
+        tempo_minimo_parada_minutos: z.coerce.number().int().min(5).max(180).optional(),
+    }).optional(),
 }).optional();
 
 const EmpresaSchema = z.object({
