@@ -97,7 +97,7 @@ class AuthService {
 
         if (refreshtoken) {
             try {
-                jwt.verify(refreshtoken, process.env.JWT_SECRET_REFRESH_TOKEN);
+                jwt.verify(refreshtoken, process.env.JWT_SECRET_REFRESH_TOKEN, { algorithms: ['HS256'] });
             } catch (error) {
                 if (error.name === "TokenExpiredError" || error.name === "JsonWebTokenError") {
                     refreshtoken = await this.TokenUtil.generateRefreshToken(userEncontrado._id);
@@ -203,7 +203,7 @@ class AuthService {
 
         if (refreshtoken) {
             try {
-                jwt.verify(refreshtoken, process.env.JWT_SECRET_REFRESH_TOKEN);
+                jwt.verify(refreshtoken, process.env.JWT_SECRET_REFRESH_TOKEN, { algorithms: ['HS256'] });
             } catch (error) {
                 if (error.name === "TokenExpiredError" || error.name === "JsonWebTokenError") {
                     refreshtoken = await this.TokenUtil.generateRefreshToken(user._id);
@@ -264,9 +264,9 @@ class AuthService {
             });
         }
 
-        // Validar a assinatura do refresh token (não apenas comparação de string)
+        // Validar a assinatura do refresh token (algoritmo HS256 fixado)
         try {
-            jwt.verify(token, process.env.JWT_SECRET_REFRESH_TOKEN);
+            jwt.verify(token, process.env.JWT_SECRET_REFRESH_TOKEN, { algorithms: ['HS256'] });
         } catch {
             throw new CustomError({
                 statusCode: HttpStatusCodes.UNAUTHORIZED.code,

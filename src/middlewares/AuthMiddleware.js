@@ -27,8 +27,12 @@ class AuthMiddleware {
                 throw new AuthenticationError("Formato do token de autenticação inválido!");
             }
 
-            // Verifica e decodifica o token
-            const decoded = await promisify(jwt.verify)(token, process.env.JWT_SECRET_ACCESS_TOKEN);
+            // Verifica e decodifica o token com algoritmo HS256 fixado (OWASP A02/A07)
+            const decoded = await promisify(jwt.verify)(
+                token,
+                process.env.JWT_SECRET_ACCESS_TOKEN,
+                { algorithms: ['HS256'] }
+            );
 
             if (!decoded) {
                 throw new TokenExpiredError("O token JWT está expirado!");
