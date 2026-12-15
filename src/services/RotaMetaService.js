@@ -6,7 +6,7 @@ import UsuarioRepository from '../repositories/UsuarioRepository.js';
 import EmpresaRepository from '../repositories/EmpresaRepository.js';
 import Empresa from '../models/Empresa.js';
 import AuditService from './AuditService.js';
-import PRESETS_ROTAS_METAS from '../utils/presets/rotasMetasBatistaPreset.js';
+import PRESETS_ROTAS_METAS from '../utils/presets/rotasMetasPresets.js';
 import {
     CustomError,
     HttpStatusCodes,

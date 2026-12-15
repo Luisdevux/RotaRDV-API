@@ -75,7 +75,7 @@ class MediaMetaService {
     }
 
     /**
-     * Fórmulas exatas da planilha MEDIA.pdf, à prova de divisão por zero.
+     * Fórmulas padronizadas de cálculo de eficiência e consumo de combustível, à prova de divisão por zero.
      */
     static calcularPerformance({ kmRodado = 0, litrosCombustivel = 0, valorCombustivel = 0, metaKmL = null }) {
         const km = Math.max(0, Number(kmRodado) || 0);
@@ -350,7 +350,7 @@ class MediaMetaService {
     }
 
     /**
-     * Ranking mensal/por ciclo de eficiência de combustível (MEDIA.pdf).
+     * Ranking mensal/por ciclo de eficiência energética e consumo de combustível.
      */
     async obterMediaRanking(req) {
         const usuarioLogado = await this.usuarioRepository.buscarPorID(req.user_id);
@@ -670,7 +670,7 @@ class MediaMetaService {
     }
 
     /**
-     * Planilha mensal detalhada de média por viagem (MEDIA.pdf) para um motorista específico.
+     * Planilha mensal detalhada de média por viagem para um motorista específico.
      */
     async obterMediaMensalMotorista(req) {
         const usuarioLogado = await this.usuarioRepository.buscarPorID(req.user_id);

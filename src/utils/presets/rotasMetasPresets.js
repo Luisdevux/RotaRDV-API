@@ -1,18 +1,18 @@
-// src/utils/presets/rotasMetasBatistaPreset.js
-// Preset OPCIONAL de rotas e metas para operação de transporte rodoviário de combustíveis (Região Norte / Centro-Oeste).
-// Nunca é carregado automaticamente nem embutido na lógica de negócio — só é utilizado mediante importação explícita pelo administrador.
+﻿// src/utils/presets/rotasMetasPresets.js
+// Preset OPCIONAL de rotas e metas para operaÃ§Ã£o de transporte rodoviÃ¡rio de combustÃ­veis (RegiÃ£o Norte / Centro-Oeste).
+// Nunca Ã© carregado automaticamente nem embutido na lÃ³gica de negÃ³cio â€” sÃ³ Ã© utilizado mediante importaÃ§Ã£o explÃ­cita pelo administrador.
 
 const PRESETS_ROTAS_METAS = {
     combustiveis_norte_co: {
         codigo: 'combustiveis_norte_co',
-        nome: 'Combustíveis — Corredor RO / MT / MS (7 e 9 Eixos)',
-        descricao: 'Tabela de referência com rotas intermunicipais, usinas (UPs) e metas esperadas por configuração de eixos (7 e 9 eixos) e regime de carga (C/C, V/C, V/V, CITY).',
+        nome: 'CombustÃ­veis â€” Corredor RO / MT / MS (7 e 9 Eixos)',
+        descricao: 'Tabela de referÃªncia com rotas intermunicipais, usinas (UPs) e metas esperadas por configuraÃ§Ã£o de eixos (7 e 9 eixos) e regime de carga (C/C, V/C, V/V, CITY).',
         versao_tabela: 'Preset v1.0',
         rotas: [
             {
                 origem_cidade: 'Porto Velho',
                 origem_estado: 'RO',
-                unidade_produtora: 'FS Sorriso',
+                unidade_produtora: 'Usina Sorriso',
                 destino_cidade: 'Porto Velho',
                 destino_estado: 'RO',
                 regime_carga: 'V/C',
@@ -26,7 +26,7 @@ const PRESETS_ROTAS_METAS = {
             {
                 origem_cidade: 'Porto Velho',
                 origem_estado: 'RO',
-                unidade_produtora: 'Inpasa Sinop',
+                unidade_produtora: 'Usina Sinop',
                 destino_cidade: 'Porto Velho',
                 destino_estado: 'RO',
                 regime_carga: 'V/C',
@@ -40,7 +40,7 @@ const PRESETS_ROTAS_METAS = {
             {
                 origem_cidade: 'Porto Velho',
                 origem_estado: 'RO',
-                unidade_produtora: 'FS Lucas do Rio Verde',
+                unidade_produtora: 'Usina Lucas do Rio Verde',
                 destino_cidade: 'Vilhena',
                 destino_estado: 'RO',
                 regime_carga: 'V/C',
@@ -67,7 +67,7 @@ const PRESETS_ROTAS_METAS = {
                 origem_cidade: 'Porto Velho',
                 origem_estado: 'RO',
                 unidade_produtora: '',
-                destino_cidade: 'Ji-Paraná',
+                destino_cidade: 'Ji-ParanÃ¡',
                 destino_estado: 'RO',
                 regime_carga: 'V/C',
                 km_padrao: 375,
@@ -105,7 +105,7 @@ const PRESETS_ROTAS_METAS = {
             {
                 origem_cidade: 'Vilhena',
                 origem_estado: 'RO',
-                unidade_produtora: 'FS Sorriso',
+                unidade_produtora: 'Usina Sorriso',
                 destino_cidade: 'Vilhena',
                 destino_estado: 'RO',
                 regime_carga: 'V/C',
@@ -119,7 +119,7 @@ const PRESETS_ROTAS_METAS = {
                 origem_cidade: 'Vilhena',
                 origem_estado: 'RO',
                 unidade_produtora: '',
-                destino_cidade: 'Cuiabá',
+                destino_cidade: 'CuiabÃ¡',
                 destino_estado: 'MT',
                 regime_carga: 'V/C',
                 km_padrao: 740,
@@ -129,10 +129,10 @@ const PRESETS_ROTAS_METAS = {
                 ],
             },
             {
-                origem_cidade: 'Cuiabá',
+                origem_cidade: 'CuiabÃ¡',
                 origem_estado: 'MT',
                 unidade_produtora: '',
-                destino_cidade: 'Rondonópolis',
+                destino_cidade: 'RondonÃ³polis',
                 destino_estado: 'MT',
                 regime_carga: 'V/C',
                 km_padrao: 215,
@@ -142,10 +142,10 @@ const PRESETS_ROTAS_METAS = {
                 ],
             },
             {
-                origem_cidade: 'Rondonópolis',
+                origem_cidade: 'RondonÃ³polis',
                 origem_estado: 'MT',
-                unidade_produtora: 'Inpasa Dourados',
-                destino_cidade: 'Cuiabá',
+                unidade_produtora: 'Usina Dourados',
+                destino_cidade: 'CuiabÃ¡',
                 destino_estado: 'MT',
                 regime_carga: 'C/C',
                 km_padrao: 1320,
@@ -157,7 +157,7 @@ const PRESETS_ROTAS_METAS = {
             {
                 origem_cidade: 'Vilhena',
                 origem_estado: 'RO',
-                origem_local: 'Base Distribuição',
+                origem_local: 'Base DistribuiÃ§Ã£o',
                 unidade_produtora: '',
                 destino_cidade: 'Vilhena',
                 destino_estado: 'RO',
