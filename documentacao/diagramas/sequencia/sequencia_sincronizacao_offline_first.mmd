@@ -2,29 +2,39 @@ sequenceDiagram
     autonumber
     participant Net as Connectivity Event (Flutter)
     participant Sync as SyncService (Mobile)
+    participant Batch as SyncBatchHelper (Mobile)
     participant Isar as Isar Database (Local)
+    participant Limit as SyncPayloadLimitMiddleware (API)
     participant API as SyncController (API)
     participant Service as SyncService (Backend)
     participant DB as MongoDB (bulkWrite)
     participant Cleaner as StorageCleanerService
 
     Net->>Sync: Conexão detectada (Wi-Fi/4G)
-    Note over Sync: Aguarda 1s de estabilização
-    Sync->>Sync: syncAll() [Inicia ciclo]
+    Sync->>Sync: syncAll(maxRetries 3) [Inicia ciclo]
 
-    Note over Sync, DB: Fase 1: Push Sync em Lote
+    Note over Sync, DB: Fase 1: Push em lotes (viagens, despesas, jornadas, pontos_gps)
     Sync->>Isar: Coleta pendências (status != sincronizado)
-    Isar-->>Sync: Viagens e despesas locais
-    Sync->>API: POST /sync/push { viagens, despesas }
-    API->>Service: pushSync(usuario, viagens, despesas)
-    Service->>DB: Viagem.bulkWrite({ ordered: false })
-    Service->>DB: Despesa.collection.bulkWrite({ ordered: false })
-    DB-->>Service: Contadores de sucesso
-    Service-->>API: Estatísticas do lote
-    API-->>Sync: HTTP 200 OK
-    Sync->>Isar: Exclui deletados e marca restantes como sincronizado
+    Isar-->>Sync: Registros locais
+    Sync->>Batch: sendAdaptiveChunks(orçamento ~90 KiB)
+    loop Para cada lote
+        Batch->>Limit: POST /sync/push
+        alt Corpo maior que SYNC_PUSH_MAX_BYTES (100 KiB)
+            Limit-->>Batch: HTTP 413 + X-Sync-Max-Bytes
+            Batch->>Batch: Recalibra orçamento e divide o lote ao meio
+        else Corpo dentro do limite
+            Limit->>API: next()
+            API->>Service: pushSync(usuario, viagens, despesas, jornadas, pontosGps)
+            Service->>Service: Isolamento por usuário/empresa, chave NF-e (Mod 11) e dedup
+            Service->>DB: bulkWrite({ ordered: false })
+            DB-->>Service: Contadores de sucesso
+            Service-->>API: Estatísticas + aceitos/rejeitados
+            API-->>Batch: HTTP 200 OK
+            Batch->>Isar: Marca aceitos como sincronizado
+        end
+    end
 
-    Note over Sync, API: Fase 2: Upload Desacoplado de Comprovantes
+    Note over Sync, API: Fase 2: Upload desacoplado de comprovantes
     loop Para cada foto pendente
         Sync->>Sync: resolverOuRecuperarFotoLocal(uuid)
         Sync->>API: POST /despesas/:id/foto (multipart)
@@ -32,18 +42,19 @@ sequenceDiagram
         Sync->>Isar: Salva URL remota e zera flag
     end
 
-    Note over Sync, DB: Fase 3: Pull Sync Incremental (Delta)
-    Sync->>API: GET /sync/pull?updatedAfter=timestamp
-    API->>Service: pullSync(usuario, updatedAfter)
-    Service->>DB: find({ updatedAt > updatedAfter })
-    DB-->>Service: Registros atualizados na nuvem
-    Service-->>API: { viagens, despesas, veiculo }
-    API-->>Sync: HTTP 200 OK
-    Sync->>Isar: Upsert local dos dados recebidos
-    Sync->>Sync: Atualiza last_sync_timestamp
+    Note over Sync, DB: Fase 3: Pull incremental paginado por cursor
+    loop Enquanto has_more
+        Sync->>API: GET /sync/pull?updatedAfter&limit&cursor
+        API->>Service: pullSync(usuario, updatedAfter, { limit, cursor })
+        Service->>DB: find(updatedAt > updatedAfter).sort(updatedAt, _id).limit(limit+1)
+        DB-->>Service: Página de registros
+        Service-->>API: { viagens, despesas, jornadas, server_time, pagination }
+        API-->>Sync: HTTP 200 OK
+        Sync->>Isar: Upsert local
+    end
+    Sync->>Sync: Atualiza last_sync_timestamp (server_time)
 
-    Note over Sync, Cleaner: Fase 4: Exclusão de Fotos Locais Antigas (> 15 dias)
-    Sync->>Cleaner: limparComprovantesAntigosLocais(15)
-    Cleaner->>Cleaner: Deleta arquivos locais de fotos já seguras na nuvem
+    Note over Sync, Cleaner: Fase 4: Exclusão de fotos locais antigas (> 15 dias)
+    Sync->>Cleaner: purgeOldSyncedPhotos()
     Cleaner-->>Sync: Espaço liberado em disco
     Sync->>Sync: Notifica UI via syncEventNotifier

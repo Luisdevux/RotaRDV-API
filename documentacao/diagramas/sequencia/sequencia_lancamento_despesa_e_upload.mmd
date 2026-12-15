@@ -1,38 +1,50 @@
 sequenceDiagram
     autonumber
     actor User as Motorista Rodoviário
-    participant Mobile as App Mobile (IsarDB)
+    participant Mobile as App Mobile (QR/OCR + IsarDB)
     participant Controller as DespesaController (API)
     participant Service as DespesaService
-    participant Upload as UploadService (Sharp & S3)
+    participant Chave as ChaveNfeHelper (Módulo 11)
+    participant Upload as UploadService (Sharp e S3)
     participant S3 as Garage S3 Storage
     participant DB as MongoDB (despesas)
 
-    Note over User, DB: Etapa 1: Persistência do JSON com Discriminator
-    User->>Mobile: Preenche despesa (ex: Abastecimento, R$ 1.850, 300L)
-    Mobile->>Mobile: Salva localmente no IsarDB
-    Mobile->>Controller: POST /despesas { viagem_id, tipo: 'ABASTECIMENTO', ... }
+    Note over User, Mobile: Etapa 0 (opcional): preenchimento automático offline
+    User->>Mobile: Lê QR Code do cupom ou tira foto
+    Mobile->>Mobile: CupomFiscalParser (QR) ou CupomOcrService (ML Kit)
+    Mobile-->>User: Valor, data, CNPJ e chave sugeridos para confirmação
+
+    Note over User, DB: Etapa 1: registro local e envio da despesa
+    User->>Mobile: Confirma a despesa (ex: Abastecimento)
+    Mobile->>Mobile: Carimbo GPS passivo (se viagem com GPS ativo) e salva no IsarDB
+    Mobile->>Controller: POST /despesas (ou /sync/push em lote)
     Controller->>Service: criar(dados, req)
     Service->>DB: Viagem.findById(viagem_id)
     DB-->>Service: Viagem em_andamento
     Service->>Service: Valida data >= data_inicio e km_atual >= km_inicial
+    opt chave_nfe informada
+        Service->>Chave: parseChaveNfe(chave)
+        Chave-->>Service: Válida (400 se inválida)
+        Service->>DB: Busca duplicata por chave_nfe na empresa
+        DB-->>Service: Sem duplicata (409 se já lançada)
+    end
     Service->>DB: Despesa.create(dados com Discriminator)
     DB-->>Service: Documento criado
-    Service-->>Controller: Despesa Criada
+    Service-->>Controller: Despesa criada
     Controller-->>Mobile: HTTP 201 Created { despesa }
 
-    Note over User, DB: Etapa 2: Captura, Otimização e Upload do Comprovante Físico
-    User->>Mobile: Tira foto da nota do posto
+    Note over User, DB: Etapa 2: upload do comprovante físico
+    User->>Mobile: Tira foto da nota
     Mobile->>Controller: POST /despesas/:id/foto (multipart/form-data)
     Controller->>Service: fotoUpload(id, file, req)
-    Service->>Upload: processarImagem(file, { width: 1920, quality: 80 })
-    Upload->>Upload: Valida MIME (image/jpeg) e extensão (.jpg)
+    Service->>Upload: substituirImagem(file, { width: 1920, quality: 80 })
+    Upload->>Upload: Valida extensão, MIME, tamanho e magic bytes
     Upload->>Upload: Comprime via Sharp (mozjpeg 80%)
-    Upload->>S3: PutObjectCommand (Upload binário)
-    S3-->>Upload: OK (URL gerada)
+    Upload->>S3: PutObjectCommand
+    S3-->>Upload: OK
     Upload-->>Service: { url }
     Service->>DB: Despesa.updateOne({ _id }, { foto_anexo: url })
     DB-->>Service: OK
     Service-->>Controller: { url }
     Controller-->>Mobile: HTTP 200 OK { foto_anexo: url }
-    Mobile-->>User: Comprovante anexado e auditado com sucesso
+    Mobile-->>User: Comprovante anexado

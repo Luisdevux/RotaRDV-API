@@ -8,69 +8,98 @@ skinparam shadowing false
 title **Diagrama de Implantação UML: Arquitetura Física e Infraestrutura Cloud Native (K3s / OCI / Cloudflare)**
 
 node "Dispositivo Móvel do Condutor\n<<device>> Smartphone (Android / iOS)" as Node_Mobile #E8F8F5 {
-  artifact "rotardv_mobile.apk\n<<artifact / Flutter App>>" as Art_App
+  artifact "rotardv_mobile.apk / .ipa\n<<artifact / Flutter + ML Kit + GPS>>" as Art_App
   node "Armazenamento Local Embarcado" as Node_LocalStorage {
-    database "Isar NoSQL Database\n<<Embedded Engine C++ / Rust>>" as Node_IsarDB
-    folder "Armazenamento de Imagens\n(/comprovantes/*.jpg)" as Folder_Fotos
+    database "Isar NoSQL Database\n<<Embedded C++ / 5 Coleções por Usuário>>" as Node_IsarDB
+    folder "Armazenamento de Comprovantes\n(/comprovantes/*.jpg)" as Folder_Fotos
   }
-  Art_App ..> Node_IsarDB : leitura e gravação instantânea
-  Art_App ..> Folder_Fotos : salva fotos comprimidas
+  Art_App ..> Node_IsarDB : leitura e gravação offline (0 ms)
+  Art_App ..> Folder_Fotos : persiste fotos comprimidas
+}
+
+node "Estação do Gestor / Administrador\n<<device>> Desktop / Notebook" as Node_Web #F4ECF7 {
+  artifact "Navegador Web Moderno\n<<React 19 + Leaflet 1.9.4 + Cookie HttpOnly>>" as Art_Browser
 }
 
 cloud "Borda Global Cloudflare\n<<cloud / Edge Network>>" as Cloud_Cloudflare #FDEBD0 {
-  node "Cloudflare Edge Services\n(WAF, DDoS Mitigation, DNS Anycast)" as Node_CFEdge
+  node "Cloudflare Edge Services\n(WAF, DDoS Mitigation, DNS Anycast, TLS)" as Node_CFEdge
 }
 
-node "Oracle Cloud Infrastructure (OCI) - Região São Paulo / Vinhedo\n<<server / VM ARM64 Ampere Altra (4 OCPU, 24 GB RAM)>>" as Node_OCI #EBF5FB {
+node "Oracle Cloud Infrastructure (OCI) - Região São Paulo / Vinhedo\n<<server / VM ARM64 Ampere A1 (4 OCPU, 24 GB RAM)>>" as Node_OCI #EBF5FB {
   node "Sistema Operacional: Ubuntu 22.04 LTS\n<<OS / Linux aarch64>>" as Node_OS {
-    
+
     node "Cluster Kubernetes Leve (K3s)\n<<runtime / Container Orchestration>>" as Node_K3s {
-      
+
       node "Namespace: kube-system" as NS_KubeSystem #E8EAED {
-        node "Pod: cloudflared\n<<daemon / Cloudflare Tunnel>>" as Pod_Tunnel
+        node "Pod: cloudflared\n<<daemon / Cloudflare Tunnel Zero Trust>>" as Pod_Tunnel
         node "Pod: traefik\n<<service / Ingress Controller v2>>" as Pod_Traefik
         node "Pod: oracle-keepalive\n<<daemon / Resource Keep-Alive>>" as Pod_Keepalive
       }
 
       node "Namespace: rotardv-prod" as NS_Prod #E8F8F5 {
-        node "Pod: rotardv-api (Node.js 22)\n<<container / Express 5.2 (Porta 5040)>>" as Pod_Api {
-          artifact "src/server.js\n<<REST API + SyncEngine>>" as Art_Api
+        node "Deployment: rotardv-painel\n<<container / Next.js 15 / Node 20 Alpine (Porta 3000)>>" as Pod_Painel {
+          artifact "server.js (Next.js Standalone)\n<<SSR + NextAuth BFF + /api/proxy/*>>" as Art_Painel
         }
-        node "StatefulSet: mongodb-0\n<<container / MongoDB 7.0 (Porta 27017)>>" as Pod_Mongo
-        storage "Volume Persistente (PVC)\n<<local-path / 20 GB SSD>>" as PVC_Mongo
-        Pod_Mongo --> PVC_Mongo : persiste dados
+        node "Deployment: rotardv-api\n<<container / Node.js 22 / Express 5.2 (Porta 5040)>>" as Pod_Api {
+          artifact "server.js\n<<REST API + SyncEngine + Sharp>>" as Art_Api
+        }
+        node "StatefulSet: mongodb-0\n<<container / MongoDB 8 (Porta 27017)>>" as Pod_Mongo
+        storage "PVC: mongodb-rotardv-pvc\n<<local-path / SSD>>" as PVC_Mongo
+        Pod_Mongo --> PVC_Mongo : persiste 11 coleções
+      }
+
+      node "Namespace: rotardv-qa" as NS_QA #FDEDEC {
+        node "Stack Homologação (QA)\n<<rotardv-api + rotardv-painel + mongodb-0>>" as Pod_QA
       }
 
       node "Namespace: tools" as NS_Tools #FEF9E7 {
         node "Pod: gitlab-runner-rotardv\n<<executor / K8s Runner>>" as Pod_Runner
-        node "Pod: vmcontrol\n<<container / Node.js 20 (Porta 3000)>>" as Pod_VmControl
+        node "Pod: vmcontrol\n<<container / Node.js (Porta 3000)>>" as Pod_VmControl
       }
     }
   }
 }
 
+cloud "Automação CI/CD Externa\n<<cloud>>" as Cloud_CICD #EAECEE {
+  node "GitHub Actions & Docker Hub\n(Build Multi-Stage + Rollout Painel)" as Node_GHActions
+}
+
 node "Infraestrutura de Armazenamento Institucional\n<<server / Storage Cluster FSLab>>" as Node_StorageServer #Wheat {
   node "Garage Cloud S3 Daemon\n<<service / s3.fslab.dev (Porta 443)>>" as Node_Garage {
-    storage "Bucket: rota-rdv\n(Comprovantes e Fotos em Nuvem)" as Storage_Bucket
+    storage "Bucket: rota-rdv\n(Comprovantes, Perfis, Logos e Assinaturas PNG)" as Storage_Bucket
   }
 }
 
-cloud "Google Identity Platform\n<<cloud>>" as Cloud_Google #LightGray {
-  node "Google OAuth 2.0\n(Token Verification)" as Node_GoogleAuth
+cloud "Serviços Externos em Nuvem\n<<cloud>>" as Cloud_Externos #LightGray {
+  node "Google Identity Platform\n(OAuth 2.0 Token Verification)" as Node_GoogleAuth
+  node "Serviço Hermes Mailer\n(API HTTPS + Webhook Rotação Chave)" as Node_Hermes
+  node "OpenStreetMap Tile Server\n(Tiles Cartográficos HTTPS)" as Node_OSM
 }
 
 ' Fluxo de Rede e Comunicações
-Art_App --> Node_CFEdge : "HTTPS / REST JSON\n(rotardv-api.luisfelipe.dpdns.org)"
+Art_App --> Node_CFEdge : "HTTPS / REST JSON + Multipart\n(rotardv-api.luisfelipe.dpdns.org)"
+Art_Browser --> Node_CFEdge : "HTTPS / Cookie HttpOnly\n(rotardv.luisfelipe.dpdns.org)"
+Art_Browser --> Node_OSM : "HTTPS / Tiles PNG\n(Mapa Leaflet 1.9.4)"
 
-Node_CFEdge <--> Pod_Tunnel : "Cloudflare Tunnel Protocol\n(Conexão Outbound Criptografada / Sem portas abertas na OCI)"
+Node_CFEdge <--> Pod_Tunnel : "Cloudflare Tunnel Protocol\n(Conexão Outbound Criptografada / Sem portas abertas)"
 Pod_Tunnel --> Pod_Traefik : "Repassa tráfego interno\n(HTTP / Porta 80)"
 
-Pod_Traefik --> Pod_Api : "Roteia rotardv-api\n(Service rotardv-api-service)"
+Pod_Traefik --> Pod_Painel : "Roteia rotardv.*\n(rotardv-painel-service:80 -> 3000)"
+Pod_Traefik --> Pod_Api : "Roteia rotardv-api.*\n(rotardv-api-service:80 -> 5040)"
+Pod_Traefik --> Pod_QA : "Roteia rotardv-api-qa.*\n(Namespace rotardv-qa)"
+Pod_Traefik --> Pod_VmControl : "Roteia monitoramento\n(luisfelipe.dpdns.org)"
+
+Pod_Painel --> Pod_Api : "Proxy BFF Interno ClusterIP\n(rotardv-api-service.rotardv-prod.svc.cluster.local)"
+Pod_Painel --> Node_GoogleAuth : "OAuth 2.0 Web Sign-In\n(NextAuth GoogleProvider)"
 
 Pod_Api --> Pod_Mongo : "MongoDB Wire Protocol\n(mongodb-rotardv:27017)"
-Pod_Api --> Node_Garage : "Upload S3 SigV4 com TLS\n(s3.fslab.dev:443)"
+Pod_Api --> Node_Garage : "S3 API SigV4 TLS via MinIO SDK\n(s3.fslab.dev:443)"
 Pod_Api --> Node_GoogleAuth : "Valida idToken OAuth 2.0\n(HTTPS)"
+Pod_Api --> Node_Hermes : "Disparo E-mails Transacionais\n(HTTPS REST / hermes-client)"
+Node_Hermes ..> Node_CFEdge : "Rotação de API Key\n(POST /webhook/hermes)"
 
-Pod_Runner ..> Pod_Api : "Executa rolling updates em pipelines CI/CD\n(kubectl apply)"
+Pod_Runner ..> Pod_Api : "Rolling update CI/CD API\n(kubectl apply)"
+Pod_Runner ..> Pod_QA : "Deploy automático QA\n(kubectl apply)"
+Node_GHActions ..> Pod_Painel : "Rollout CI/CD Painel\n(kubectl set image / rollout)"
 
 @enduml

@@ -16,6 +16,41 @@ class Veiculo {
                 required: [true, "A placa é obrigatória!"],
                 unique: true
             },
+            numero_frota: {
+                type: String,
+                default: "",
+                trim: true
+            },
+            configuracao_eixos: {
+                type: String,
+                default: "",
+                trim: true
+            },
+            quantidade_eixos: {
+                type: Number,
+                default: null,
+                min: [2, "A quantidade de eixos deve ser no mínimo 2."]
+            },
+            capacidade_carga_m3: {
+                type: Number,
+                default: null,
+                min: [0, "A capacidade em m³ não pode ser negativa."]
+            },
+            capacidade_carga_litros: {
+                type: Number,
+                default: null,
+                min: [0, "A capacidade em litros não pode ser negativa."]
+            },
+            capacidade_carga_kg: {
+                type: Number,
+                default: null,
+                min: [0, "A capacidade em kg não pode ser negativa."]
+            },
+            ultimo_local_abastecimento: {
+                type: String,
+                default: "",
+                trim: true
+            },
             combustivel_preferencial: {
                 type: String,
                 enum: ["DIESEL_S10", "DIESEL_S500", "GASOLINA", "ETANOL", "ARLA_32", "OUTRO"],
@@ -67,6 +102,16 @@ class Veiculo {
             timestamps: true,
             versionKey: false
         });
+
+        veiculoSchema.index(
+            { empresa_id: 1, numero_frota: 1 },
+            {
+                unique: true,
+                partialFilterExpression: {
+                    numero_frota: { $type: "string", $gt: "" }
+                }
+            }
+        );
 
         veiculoSchema.plugin(mongoosePaginate);
         veiculoSchema.plugin(brazilianDatePlugin);

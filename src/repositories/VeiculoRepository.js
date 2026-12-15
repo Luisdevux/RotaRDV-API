@@ -40,14 +40,17 @@ class VeiculoRepository {
         }
 
         const query = req.validatedQuery || req.query;
-        const { placa, modelo, reboque_placa, reboque_modelo, status, busca, page = 1, todos = false } = query;
+        const { placa, modelo, numero_frota, configuracao_eixos, reboque_placa, reboque_modelo, status, busca, page = 1, todos = false } = query;
         const _id = filtrosOverride._id || query._id;
-        const empresa_id = filtrosOverride.empresa_id || query.empresa_id;
+        const empresa_id = filtrosOverride.empresa_id !== undefined ? filtrosOverride.empresa_id : query.empresa_id;
+        const statusEfetivo = filtrosOverride.status || status;
 
         const filterBuilder = new VeiculoFilterBuild()
             .comId(_id)
             .comEmpresaId(empresa_id)
-            .comStatus(status)
+            .comStatus(statusEfetivo)
+            .comNumeroFrota(numero_frota)
+            .comConfiguracaoEixos(configuracao_eixos)
             .comPlaca(placa)
             .comModelo(modelo)
             .comReboquePlaca(reboque_placa)

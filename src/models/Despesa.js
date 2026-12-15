@@ -33,6 +33,46 @@ const despesaSchema = new mongoose.Schema({
         type: String,
         default: ""
     },
+    numero_nota: {
+        type: String,
+        default: "",
+        trim: true
+    },
+    chave_nfe: {
+        type: String,
+        default: "",
+        trim: true,
+        index: true
+    },
+    cnpj_fornecedor: {
+        type: String,
+        default: "",
+        trim: true
+    },
+    origem_leitura: {
+        type: String,
+        enum: ["MANUAL", "QR_CODE", "OCR"],
+        default: "MANUAL"
+    },
+    localizacao: {
+        latitude: {
+            type: Number,
+            default: null,
+            min: -90,
+            max: 90
+        },
+        longitude: {
+            type: Number,
+            default: null,
+            min: -180,
+            max: 180
+        },
+        precisao: {
+            type: Number,
+            default: null,
+            min: 0
+        }
+    },
     descricao: {
         type: String,
         default: ""
@@ -40,6 +80,35 @@ const despesaSchema = new mongoose.Schema({
     foto_anexo: {
         type: String,
         default: ""
+    },
+    pago_pelo_motorista: {
+        type: Boolean,
+        default: false
+    },
+    status_auditoria: {
+        type: String,
+        enum: ["pendente", "aprovada", "reprovada"],
+        default: "pendente",
+        index: true
+    },
+    auditoria: {
+        avaliado_por: {
+            type: mongoose.Schema.Types.ObjectId,
+            ref: "usuarios",
+            default: null
+        },
+        avaliado_por_nome: {
+            type: String,
+            default: ""
+        },
+        avaliado_em: {
+            type: Date,
+            default: null
+        },
+        motivo_reprovacao: {
+            type: String,
+            default: ""
+        }
     }
 }, {
     timestamps: true,

@@ -13,10 +13,16 @@ import authRoutes from './authRoutes.js';
 import usuarioRoutes from './usuarioRoutes.js';
 import veiculoRoutes from './veiculoRoutes.js';
 import viagemRoutes from './viagemRoutes.js';
+import rotaAuditoriaRoutes from './rotaAuditoriaRoutes.js';
 import despesaRoutes from './despesaRoutes.js';
 import empresaRoutes from './empresaRoutes.js';
 import syncRoutes from './syncRoutes.js';
 import analyticsRoutes from './analyticsRoutes.js';
+import auditRoutes from './auditRoutes.js';
+import relatorioRoutes from './relatorioRoutes.js';
+import rotaMetaRoutes from './rotaMetaRoutes.js';
+import jornadaRoutes from './jornadaRoutes.js';
+import fechamentoRdvRoutes from './fechamentoRdvRoutes.js';
 
 dotenv.config();
 
@@ -51,15 +57,21 @@ const routes = (app) => {
 
     // Registra todas as rotas
     app.use(
-        express.json(),
+        express.json({ limit: '1mb' }),
         authRoutes,
         usuarioRoutes,
         empresaRoutes,
         veiculoRoutes,
         viagemRoutes,
+        rotaAuditoriaRoutes,
         despesaRoutes,
         syncRoutes,
-        analyticsRoutes
+        analyticsRoutes,
+        auditRoutes,
+        relatorioRoutes,
+        rotaMetaRoutes,
+        jornadaRoutes,
+        fechamentoRdvRoutes
     );
 };
 

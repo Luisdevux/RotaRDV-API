@@ -5,131 +5,133 @@ skinparam roundCorner 8
 skinparam shadowing false
 skinparam sequenceMessageAlign center
 
-title **Diagrama de Sequência UML: Ciclo de Vida da Viagem Rodoviária (Abertura, Snapshots e Encerramento Dinâmico)**
+title **Diagrama de Sequência UML: Ciclo de Vida da Viagem (meta_snapshot, GPS Background, Acerto e Mapa Leaflet)**
 
-actor "Motorista Rodoviário" as User #LightGreen
-participant "App Mobile Flutter\n(IsarDB Local)" as Mobile #LightBlue
-participant "API Gateway\n(Express / ViagemController)" as Controller #LightYellow
-participant "ViagemService" as Service #LightCyan
-participant "ViagemRepository" as ViagemRepo #Wheat
-participant "VeiculoRepository" as VeiculoRepo #Wheat
-participant "MongoDB Server\n(viagens / veiculos / despesas)" as Mongo #PeachPuff
+actor "Motorista Rodoviário" as Motorista #LightGreen
+participant "App Mobile Flutter\n(IsarDB & BackgroundLocationService)" as Mobile #LightBlue
+actor "Gestor / Admin\n(Painel Web + Leaflet)" as Gestor #E8DAEF
+participant "API Gateway\n(Viagem / RotaAuditoria Controller)" as API #LightYellow
+participant "ViagemService &\nMediaMetaService" as ViagemSvc #LightCyan
+participant "RotaAuditoriaService\n(Motor Haversine)" as RotaSvc #Wheat
+participant "MongoDB Server\n(viagens, veiculos, despesas,\nrotas_metas, pontos_gps)" as Mongo #PeachPuff
 
-== Fase 1: Abertura de Viagem Rodoviária com Snapshots Imutáveis ==
+== Fase 1: Abertura de Viagem, Congelamento de meta_snapshot e Início Automático de GPS ==
 
-User -> Mobile: Informa Origem, Destino e KM Inicial (ex: 120.500 km)
+Motorista -> Mobile: Informa Origem, Destino, Veículo, KM Inicial e Adiantamento (R$)
 activate Mobile
 
-Mobile -> Mobile: Gera UUID v4 e salva no IsarDB local (status: 'em_andamento')
-Mobile -> Controller: POST /viagens { origem, destino, km_inicial, veiculo_id }
-activate Controller
-
-Controller -> Controller: Validar Bearer JWT e ViagemSchema (Zod)
-Controller -> Service: criar(dados, req)
-activate Service
-
-Service -> ViagemRepo: buscarViagemAtivaDoMotorista(motoristaId)
-activate ViagemRepo
-ViagemRepo -> Mongo: findOne({ usuario_id: motoristaId, status: 'em_andamento' })
-activate Mongo
-Mongo --> ViagemRepo: null (Nenhuma viagem ativa)
-deactivate Mongo
-ViagemRepo --> Service: null
-deactivate ViagemRepo
-
-Service -> ViagemRepo: buscarViagemAtivaDoVeiculo(veiculoId)
-activate ViagemRepo
-ViagemRepo -> Mongo: findOne({ veiculo_id: veiculoId, status: 'em_andamento' })
-activate Mongo
-Mongo --> ViagemRepo: null (Veículo livre)
-deactivate Mongo
-ViagemRepo --> Service: null
-deactivate ViagemRepo
-
-Service -> ViagemRepo: buscarUltimaKmDoVeiculo(veiculoId)
-activate ViagemRepo
-ViagemRepo -> Mongo: find({ veiculo_id }).sort({ km_final: -1, km_inicial: -1 }).limit(1)
-activate Mongo
-Mongo --> ViagemRepo: Último registro (ex: 120.450 km)
-deactivate Mongo
-ViagemRepo --> Service: 120.450 km
-deactivate ViagemRepo
-
-Service -> Service: Validar se km_inicial (120.500) >= ultimaKm (120.450)\n[OK: Odômetro não retrocedeu]
-
-Service -> Service: Capturar dados cadastrais e gerar Snapshots Imutáveis:\n- usuario_snapshot: { nome, email }\n- veiculo_snapshot: { placa, modelo, reboque: { modelo, placas } }
-
-Service -> ViagemRepo: criar(viagemComSnapshots)
-activate ViagemRepo
-ViagemRepo -> Mongo: insertOne({ _id: uuid, usuario_snapshot, veiculo_snapshot, status: 'em_andamento', ... })
-activate Mongo
-Mongo --> ViagemRepo: Viagem persistida com sucesso
-deactivate Mongo
-ViagemRepo --> Service: Documento da Viagem
-deactivate ViagemRepo
-
-Service --> Controller: Viagem Criada
-deactivate Service
-Controller --> Mobile: HTTP 201 Created { viagem }
-deactivate Controller
-
-Mobile -> Mobile: Marca viagem como 'sincronizado' no IsarDB
-Mobile --> User: Exibe Cockpit de Viagem Ativa ("Viagem Iniciada com Sucesso")
-deactivate Mobile
-
-== Fase 2: Execução da Viagem (Lançamento de Despesas em Trânsito) ==
-note over User, Mongo
-  Durante o trânsito, o condutor registra paradas,
-  abastecimentos, refeições e pedágios vinculados ao UUID da viagem.
+Mobile -> Mobile: Gera UUID v4 e persiste ViagemCollection no IsarDB (status: 'em_andamento')
+Mobile -> Mobile: BackgroundLocationService.sincronizarComViagemAtiva(uuid)\n-> startTracking() (Android Foreground / iOS Background)
+note over Mobile
+  Stream geolocator aplica filtro Haversine (precisão máxima,
+  distância mínima ou intervalo) e grava PontoGpsCollection no Isar.
+  A cada 20 pontos aciona SyncService().syncAll() em background.
 end note
 
-== Fase 3: Encerramento de Viagem e Auditoria Financeira Dinâmica ==
+Mobile -> API: POST /viagens { origem, destino, km_inicial, veiculo_id, valor_adiantamento }
+activate API
+API -> API: AuthMiddleware (HS256) + ViagemSchema (Zod)
+API -> ViagemSvc: criar(dados, req)
+activate ViagemSvc
 
-User -> Mobile: Toca em "Encerrar Viagem" e informa KM Final (ex: 121.300 km)
+ViagemSvc -> Mongo: Verificar viagem ativa do motorista e do veículo (status: 'em_andamento')
+activate Mongo
+Mongo --> ViagemSvc: null (Motorista e veículo livres)
+deactivate Mongo
+
+ViagemSvc -> Mongo: buscarUltimaKmDoVeiculo(veiculo_id)
+activate Mongo
+Mongo --> ViagemSvc: Última KM registrada (ex: 120.450 km)
+deactivate Mongo
+
+ViagemSvc -> ViagemSvc: ViagemDomainValidator.validar(dados, ultimaKm)\nValidar permissão de troca de veículo / pool autorizado
+ViagemSvc -> ViagemSvc: Remover eventual meta_snapshot enviada pelo cliente (anti-fraude)\nCongelar usuario_snapshot e veiculo_snapshot
+
+ViagemSvc -> Mongo: MediaMetaService.resolverMetaParaViagem(empresaId, veiculo, viagem)\n[Consulta rotas_metas e configurações da empresa/matriz]
+activate Mongo
+Mongo --> ViagemSvc: RotaMeta oficial / parâmetros da empresa
+deactivate Mongo
+
+ViagemSvc -> ViagemSvc: Congelar meta_snapshot imutável\n{ meta_km_l, km_padrao, versao_tabela, fonte }
+
+ViagemSvc -> Mongo: Viagem.create({ _id: uuid, usuario_snapshot, veiculo_snapshot, meta_snapshot, ... })
+activate Mongo
+Mongo --> ViagemSvc: Documento da Viagem persistido
+deactivate Mongo
+
+ViagemSvc --> API: Viagem Criada
+deactivate ViagemSvc
+API --> Mobile: HTTP 201 Created { viagem }
+deactivate API
+
+Mobile -> Mobile: Marca viagem como 'sincronizado' e salva meta_snapshot no IsarDB
+Mobile --> Motorista: Exibe Cockpit de Viagem Ativa + Badge de Rastreamento GPS
+deactivate Mobile
+
+== Fase 2: Encerramento de Viagem, Parada Automática do GPS e Cálculo de Acerto / Reembolso ==
+
+Motorista -> Mobile: Toca em "Encerrar Viagem" e informa KM Final
 activate Mobile
 
-Mobile -> Controller: PATCH /viagens/:id { km_final: 121300, status: 'concluída' }
-activate Controller
+Mobile -> Mobile: BackgroundLocationService.stopTracking()\n[Cancela stream geolocator e remove notificação Foreground]
+Mobile -> API: PATCH /viagens/:id { km_final, status: 'concluída', data_fim }
+activate API
+API -> API: AuthMiddleware (HS256) + ViagemUpdateSchema (Zod)
+API -> ViagemSvc: atualizar(viagemId, dados, req)
+activate ViagemSvc
 
-Controller -> Controller: Validar JWT e Schema de Atualização (Zod)
-Controller -> Service: atualizar(viagemId, { km_final: 121300, status: 'concluída' }, req)
-activate Service
-
-Service -> ViagemRepo: buscarPorID(viagemId)
-activate ViagemRepo
-ViagemRepo -> Mongo: findById(viagemId)
+ViagemSvc -> Mongo: buscarPorID(viagemId)
 activate Mongo
-Mongo --> ViagemRepo: Documento Viagem
-deactivate Mongo
-ViagemRepo --> Service: Viagem
-deactivate ViagemRepo
-
-Service -> Service: Validar se km_final (121.300) > km_inicial (120.500)\n[OK: Distância percorrida = 800 km]
-
-Service -> Service: Executar pipeline dinâmico _calcularResumoFinanceiro(viagemId)
-Service -> Mongo: Despesa.aggregate([\n  { $match: { viagem_id: viagemId } },\n  { $group: { _id: "$tipo", total: { $sum: "$valor_total" }, litros: { $sum: "$litros" } } }\n])
-activate Mongo
-Mongo --> Service: Resultados agregados (Total Despesas, Total Litros, etc.)
+Mongo --> ViagemSvc: Documento Viagem
 deactivate Mongo
 
-Service -> Service: Calcular Indicadores Operacionais:\n- km_total_rodado = 800 km\n- consumo_medio = 800 km / litros_diesel\n- custo_medio_km = total_despesas / 800 km
+ViagemSvc -> ViagemSvc: Validar imutabilidade dos campos de abertura para motorista\nValidar km_final > km_inicial
 
-Service -> ViagemRepo: atualizar(viagemId, { status: 'concluída', km_final: 121300, data_fim, resumo_financeiro })
-activate ViagemRepo
-ViagemRepo -> Mongo: updateOne({ _id: viagemId }, { $set: { status: 'concluída', ... } })
+ViagemSvc -> Mongo: Atualizar Viagem (status: 'concluída', km_final, data_fim)\n+ Veiculo.findByIdAndUpdate({ $max: { km_atual: km_final } })
 activate Mongo
-Mongo --> ViagemRepo: OK
+Mongo --> ViagemSvc: OK
 deactivate Mongo
-ViagemRepo --> Service: Viagem Finalizada
-deactivate ViagemRepo
 
-Service --> Controller: Viagem Concluída com Auditoria
-deactivate Service
-Controller --> Mobile: HTTP 200 OK { viagem, resumo_financeiro }
-deactivate Controller
+ViagemSvc -> Mongo: _calcularResumoFinanceiro(viagemId):\nDespesa.aggregate([$match viagem_id, $group por tipo,\npago_pelo_motorista (excl. reprovadas), litros combustível e Arla 32])
+activate Mongo
+Mongo --> ViagemSvc: Totais agregados por categoria, litros e fonte pagadora
+deactivate Mongo
 
-Mobile -> Mobile: Atualiza status para 'concluída' no IsarDB local
-Mobile --> User: Exibe Resumo Consolidado (Km rodados, consumo km/l e balanço)
+ViagemSvc -> ViagemSvc: _montarResumoFinanceiro():\n- km_percorrido = km_final - km_inicial\n- media_consumo = km_percorrido / total_litros (sem Arla 32)\n- saldo_acerto = total_pago_motorista - valor_adiantamento\n- situacao: REEMBOLSAR_MOTORISTA | DEVOLVER_EMPRESA | QUITADO
+
+ViagemSvc --> API: Viagem Concluída + resumo_financeiro { por_categoria, metricas, acerto }
+deactivate ViagemSvc
+API --> Mobile: HTTP 200 OK { viagem, resumo_financeiro }
+deactivate API
+
+Mobile -> Mobile: Atualiza status para 'concluída' no IsarDB
+Mobile --> Motorista: Exibe Resumo Final (KM, Média vs Meta e Card de Acerto/Reembolso)
 deactivate Mobile
+
+== Fase 3: Auditoria Geoespacial de Rota no Mapa Leaflet (Painel Web) ==
+
+Gestor -> API: GET /viagens/:id/rastreamento\n(via Painel Web BFF /api/proxy/viagens/:id/rastreamento)
+activate Gestor
+activate API
+
+API -> API: AuthMiddleware (HS256)
+API -> RotaSvc: obterAuditoriaRota(viagemId, req)
+activate RotaSvc
+
+RotaSvc -> Mongo: Carregar Viagem, PontoGps (ordenados por capturado_em),\nDespesas geolocalizadas e Empresa.configuracoes.rastreamento
+activate Mongo
+Mongo --> RotaSvc: Trilha GPS, despesas e políticas da empresa
+deactivate Mongo
+
+RotaSvc -> RotaSvc: analisarTrilhaGps():\n1. Filtra ruído GPS e calcula distância acumulada (Haversine)\n2. Descarta saltos anômalos (> 180 km/h) e detecta excessos de velocidade\n3. Detecta paradas prolongadas (clusters <= 150 m por >= tempo mínimo)\n4. Cruza despesas geolocalizadas (alerta DESPESA_FORA_DA_ROTA > 5 km)\n5. Compara divergência Odômetro x GPS e Meta x GPS\n6. Classifica status (CONFORME | ATENCAO | CRITICO) e aplica downsampling
+
+RotaSvc --> API: { viagem, status_auditoria_rota, alertas, paradas_detectadas,\n  despesas_geolocalizadas, pontos }
+deactivate RotaSvc
+
+API --> Gestor: HTTP 200 OK { auditoriaRota }
+deactivate API
+
+Gestor -> Gestor: RouteAuditMap (Leaflet 1.9.4 + OpenStreetMap) desenha polilinha GPS,\nmarcadores de início/fim, clusters de parada e pinos de despesas
+deactivate Gestor
 
 @enduml

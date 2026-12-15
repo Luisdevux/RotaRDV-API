@@ -12,6 +12,17 @@ export const VeiculoQuerySchema = z.object({
         .preprocess((val) => val === 'true' || val === true || val === '1' || val === 1, z.boolean())
         .optional(),
     empresa_id: z.string().optional(),
+    incluir_filiais: z
+        .preprocess((val) => val === 'true' || val === true || val === '1' || val === 1, z.boolean())
+        .optional(),
+    numero_frota: z
+        .string()
+        .optional()
+        .transform((val) => val?.trim()),
+    configuracao_eixos: z
+        .string()
+        .optional()
+        .transform((val) => val?.trim()),
     modelo: z
         .string()
         .optional()

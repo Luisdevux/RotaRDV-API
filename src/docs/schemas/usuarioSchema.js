@@ -25,6 +25,8 @@ const usuarioSchemas = {
             nome: { type: "string", example: "João da Silva" },
             email: { type: "string", format: "email", example: "joao.silva@email.com" },
             cpf: { type: "string", example: "08573215099" },
+            rg: { type: "string", example: "1354321 SSP/RO" },
+            matricula: { type: "string", example: "MAT-068" },
             cnh: { type: "string", example: "12345678901", description: "CNH do condutor (11 dígitos)" },
             telefone: { type: "string", description: "Telefone ou celular do usuário", example: "(69) 99999-8888" },
             role: { type: "string", enum: ["superAdmin", "admin", "gestor", "motorista"], example: "motorista" },
@@ -41,6 +43,7 @@ const usuarioSchemas = {
                 }
             },
             veiculo_id: { type: "string", example: "674fa21d79969d2172e78799", description: "ID do veículo ou o objeto populado" },
+            veiculos_autorizados: { type: "array", items: { type: "string" }, description: "Pool opcional de veículos autorizados para troca pelo motorista" },
             createdAt: { type: "string", format: "date-time", example: "2025-01-16T12:00:00.000Z" },
             updatedAt: { type: "string", format: "date-time", example: "2025-01-16T12:00:00.000Z" }
         },
@@ -54,6 +57,8 @@ const usuarioSchemas = {
             nome: { type: "string", example: "João da Silva" },
             email: { type: "string", format: "email", example: "joao.silva@email.com" },
             cpf: { type: "string", example: "08573215099" },
+            rg: { type: "string", example: "1354321 SSP/RO" },
+            matricula: { type: "string", example: "MAT-068" },
             cnh: { type: "string", example: "12345678901", description: "CNH do condutor (11 dígitos)" },
             telefone: { type: "string", description: "Telefone ou celular do usuário", example: "(69) 99999-8888" },
             role: { type: "string", enum: ["superAdmin", "admin", "gestor", "motorista"], example: "motorista" },

@@ -1,7 +1,7 @@
 // src/repositories/UsuarioRepository.js
 
 import Usuario from '../models/Usuario.js';
-import Veiculo from '../models/Veiculo.js';
+import '../models/Veiculo.js';
 import UsuarioFilterBuild from './filters/UsuarioFilterBuild.js';
 import {
     CustomError,
@@ -121,7 +121,7 @@ class UsuarioRepository {
         }
 
         const query = req.validatedQuery || req.query;
-        const { nome, email, status, cpf, cnh, isAdmin, veiculo_id, empresa_nome, empresa_id, role, busca, page = 1, todos = false } = query;
+        const { nome, email, status, cpf, cnh, rg, matricula, isAdmin, veiculo_id, empresa_nome, empresa_id, role, busca, page = 1, todos = false } = query;
 
         const filterBuilder = new UsuarioFilterBuild()
             .comNome(nome)
@@ -129,14 +129,18 @@ class UsuarioRepository {
             .comStatus(status)
             .comCpf(cpf)
             .comCnh(cnh)
+            .comRg(rg)
+            .comMatricula(matricula)
             .comIsAdmin(isAdmin)
             .comVeiculoId(veiculo_id)
             .comEmpresaNome(empresa_nome)
-            .comEmpresaId(empresa_id)
+            .comEmpresaId(filtrosOverride.empresa_id !== undefined ? filtrosOverride.empresa_id : empresa_id)
             .comRole(role)
             .comBusca(busca);
 
-        const filtros = { ...filterBuilder.build(), ...filtrosOverride };
+        const filtrosOverrideSemEmpresa = { ...filtrosOverride };
+        delete filtrosOverrideSemEmpresa.empresa_id;
+        const filtros = { ...filterBuilder.build(), ...filtrosOverrideSemEmpresa };
 
         if (todos || parseInt(query.limite, 10) === 0) {
             const docs = await this.modelUsuario.find(filtros)

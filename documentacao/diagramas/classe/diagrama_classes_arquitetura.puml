@@ -5,9 +5,9 @@ skinparam defaultFontName Arial
 skinparam roundCorner 8
 skinparam shadowing false
 
-title **Diagrama de Classes da Arquitetura em Camadas da API (RotaRDV - Express 5.2 / Node.js)**
+title **Diagrama de Classes da Arquitetura em Camadas da API (RotaRDV v2.1 - Express 5.2 / Node.js 22)**
 
-package "Camada de Middlewares (Filtros & Interceptores)" #EEEEFF {
+package "Camada de Middlewares (Segurança, Sanitização & Limite de Carga)" #EEEEFF {
   class AuthMiddleware {
     +autenticar(req, res, next): void
     +verificarPermissao(rolesPermitidas): Function
@@ -20,6 +20,16 @@ package "Camada de Middlewares (Filtros & Interceptores)" #EEEEFF {
 
   class LogRoutesMiddleware {
     +registrarLog(req, res, next): void
+  }
+
+  class SyncPayloadLimitMiddleware {
+    +{static} DEFAULT_SYNC_PUSH_MAX_BYTES: Number = 102400
+    +{static} getSyncPushMaxBytes(): Number
+    +syncPayloadLimitMiddleware(req, res, next): void
+  }
+
+  class NoSqlSanitizeMiddleware {
+    +noSqlSanitizeMiddleware(req, res, next): void
   }
 }
 
@@ -36,6 +46,41 @@ package "Camada de Controllers (Recepção HTTP & Zod Schemas)" #E6F3FF {
     +logout(req, res): Promise<void>
   }
 
+  class UsuarioController {
+    -service: UsuarioService
+    +listar(req, res): Promise<void>
+    +criar(req, res): Promise<void>
+    +atualizar(req, res): Promise<void>
+    +atualizarStatus(req, res): Promise<void>
+    +deletar(req, res): Promise<void>
+    +fotoUpload(req, res): Promise<void>
+    +fotoDelete(req, res): Promise<void>
+  }
+
+  class EmpresaController {
+    -service: EmpresaService
+    +criar(req, res): Promise<void>
+    +cadastrarFilial(req, res): Promise<void>
+    +listar(req, res): Promise<void>
+    +atualizar(req, res): Promise<void>
+    +atualizarStatus(req, res): Promise<void>
+    +deletar(req, res): Promise<void>
+    +obterConfiguracoes(req, res): Promise<void>
+    +obterDashboard(req, res): Promise<void>
+    +cadastrarMotorista(req, res): Promise<void>
+    +vincularMotorista(req, res): Promise<void>
+    +desvincularMotorista(req, res): Promise<void>
+  }
+
+  class VeiculoController {
+    -service: VeiculoService
+    +criar(req, res): Promise<void>
+    +listar(req, res): Promise<void>
+    +buscarPorID(req, res): Promise<void>
+    +atualizar(req, res): Promise<void>
+    +deletar(req, res): Promise<void>
+  }
+
   class ViagemController {
     -service: ViagemService
     +criar(req, res): Promise<void>
@@ -48,6 +93,9 @@ package "Camada de Controllers (Recepção HTTP & Zod Schemas)" #E6F3FF {
     -service: DespesaService
     +criar(req, res): Promise<void>
     +listar(req, res): Promise<void>
+    +atualizar(req, res): Promise<void>
+    +auditar(req, res): Promise<void>
+    +auditarLote(req, res): Promise<void>
     +deletar(req, res): Promise<void>
     +fotoUpload(req, res): Promise<void>
     +fotoDelete(req, res): Promise<void>
@@ -59,27 +107,63 @@ package "Camada de Controllers (Recepção HTTP & Zod Schemas)" #E6F3FF {
     +pull(req, res): Promise<void>
   }
 
-  class EmpresaController {
-    -service: EmpresaService
-    +criar(req, res): Promise<void>
-    +listar(req, res): Promise<void>
-    +atualizar(req, res): Promise<void>
-    +atualizarStatus(req, res): Promise<void>
-    +deletar(req, res): Promise<void>
-    +cadastrarMotorista(req, res): Promise<void>
+  class AnalyticsController {
+    -service: AnalyticsService
+    -mediaMetaService: MediaMetaService
+    +dashboard(req, res): Promise<void>
+    +saas(req, res): Promise<void>
+    +mediaRanking(req, res): Promise<void>
+    +mediaMensal(req, res): Promise<void>
   }
 
-  class VeiculoController {
-    -service: VeiculoService
-    +criar(req, res): Promise<void>
+  class RelatorioController {
+    -service: RelatorioEnvelopeService
+    +gerarEnvelope(req, res): Promise<void>
+  }
+
+  class RotaMetaController {
+    -service: RotaMetaService
     +listar(req, res): Promise<void>
     +buscarPorID(req, res): Promise<void>
+    +criar(req, res): Promise<void>
     +atualizar(req, res): Promise<void>
     +deletar(req, res): Promise<void>
+    +importar(req, res): Promise<void>
+    +listarPresets(req, res): Promise<void>
+    +importarPreset(req, res): Promise<void>
+  }
+
+  class JornadaController {
+    -service: JornadaService
+    +listar(req, res): Promise<void>
+    +salvar(req, res): Promise<void>
+    +atualizar(req, res): Promise<void>
+    +deletar(req, res): Promise<void>
+  }
+
+  class FechamentoRdvController {
+    -service: FechamentoRdvService
+    +listar(req, res): Promise<void>
+    +obterCiclo(req, res): Promise<void>
+    +assinarMotorista(req, res): Promise<void>
+    +assinarEmpresa(req, res): Promise<void>
+    +retificar(req, res): Promise<void>
+    +verificarIntegridade(req, res): Promise<void>
+  }
+
+  class AuditController {
+    -service: AuditService
+    +listar(req, res): Promise<void>
+  }
+
+  class RotaAuditoriaController {
+    -service: RotaAuditoriaService
+    +registrarPontos(req, res): Promise<void>
+    +obterAuditoria(req, res): Promise<void>
   }
 }
 
-package "Camada de Services (Regras de Domínio e Orquestração)" #E8F8F5 {
+package "Camada de Services (Regras de Domínio, Compliance & Orquestração)" #E8F8F5 {
   class AuthService {
     -usuarioRepo: UsuarioRepository
     -emailHelper: EmailHelper
@@ -87,9 +171,37 @@ package "Camada de Services (Regras de Domínio e Orquestração)" #E8F8F5 {
     +loginGoogle(idToken): Promise<Object>
     +registro(dados): Promise<Object>
     +confirmarEmail(token): Promise<Boolean>
-    +solicitarRecuperacaoSenha(email): Promise<Boolean>
-    +redefinirSenha(token, novaSenha): Promise<Boolean>
     +refreshToken(token): Promise<Object>
+  }
+
+  class UsuarioService {
+    -repository: UsuarioRepository
+    +listar(req): Promise<Object>
+    +criar(dados, req): Promise<Object>
+    +atualizar(id, dados, req): Promise<Object>
+    +deletar(id, req): Promise<Boolean>
+  }
+
+  class EmpresaService {
+    -repository: EmpresaRepository
+    -usuarioRepository: UsuarioRepository
+    -veiculoRepository: VeiculoRepository
+    +criar(dados, req): Promise<Object>
+    +cadastrarFilial(dadosFilial, req): Promise<Object>
+    +listar(req): Promise<Object>
+    +atualizar(id, dados, req): Promise<Object>
+    +obterConfiguracoes(id, req): Promise<Object>
+    +obterDashboard(id, req): Promise<Object>
+    +deletar(id, req): Promise<Boolean>
+    +cadastrarMotorista(empresaId, dados, req): Promise<Object>
+  }
+
+  class VeiculoService {
+    -repository: VeiculoRepository
+    +criar(dados, req): Promise<Object>
+    +listar(req): Promise<Object>
+    +atualizar(id, dados, req): Promise<Object>
+    +deletar(id, req): Promise<Boolean>
   }
 
   class ViagemService {
@@ -108,6 +220,9 @@ package "Camada de Services (Regras de Domínio e Orquestração)" #E8F8F5 {
     -viagemRepository: ViagemRepository
     -uploadService: UploadService
     +criar(dados, req): Promise<Object>
+    +atualizar(id, dados, req): Promise<Object>
+    +auditar(id, dados, req): Promise<Object>
+    +auditarLote(dados, req): Promise<Object>
     +listar(req): Promise<Object>
     +deletar(id, req): Promise<Boolean>
     +fotoUpload(id, file, req): Promise<Object>
@@ -115,8 +230,10 @@ package "Camada de Services (Regras de Domínio e Orquestração)" #E8F8F5 {
   }
 
   class SyncService {
-    +pushSync(usuarioRef, viagens, despesas): Promise<Object>
-    +pullSync(usuarioRef, updatedAfter): Promise<Object>
+    +pushSync(usuarioRef, viagens, despesas, jornadas, pontosGps): Promise<Object>
+    +pullSync(usuarioRef, updatedAfter, options): Promise<Object>
+    -_obterVeiculosDisponiveis(usuario, config): Promise<List>
+    -_paginarEntidadePull(Model, filtro, cursor, limit): Promise<Object>
   }
 
   class UploadService {
@@ -126,59 +243,119 @@ package "Camada de Services (Regras de Domínio e Orquestração)" #E8F8F5 {
     +deleteImagemComRetry(url): Promise<Boolean>
   }
 
-  class EmpresaService {
-    -repository: EmpresaRepository
-    -usuarioRepository: UsuarioRepository
-    -veiculoRepository: VeiculoRepository
-    +criar(dados, req): Promise<Object>
-    +listar(req): Promise<Object>
-    +atualizar(id, dados, req): Promise<Object>
-    +deletar(id, req): Promise<Boolean>
-    +cadastrarMotorista(empresaId, dados, req): Promise<Object>
+  class AnalyticsService {
+    +obterDashboardAnalitico(req): Promise<Object>
+    +obterVisaoSaas(req): Promise<Object>
   }
 
-  class VeiculoService {
-    -repository: VeiculoRepository
-    +criar(dados, req): Promise<Object>
+  class MediaMetaService {
+    -usuarioRepository: UsuarioRepository
+    -empresaRepository: EmpresaRepository
+    +{static} extrairCodigoEixo(veiculo): String
+    +{static} calcularPerformance(params): Object
+    +{static} resolverMetaParaViagem(params): Promise<Object>
+    +obterMediaRanking(req): Promise<Object>
+    +obterMediaMensalMotorista(req): Promise<Object>
+  }
+
+  class RotaMetaService {
+    -repository: RotaMetaRepository
+    -usuarioRepository: UsuarioRepository
+    -empresaRepository: EmpresaRepository
     +listar(req): Promise<Object>
+    +buscarPorID(id, req): Promise<Object>
+    +criar(dados, req): Promise<Object>
     +atualizar(id, dados, req): Promise<Object>
     +deletar(id, req): Promise<Boolean>
+    +importarEmLote(dados, req): Promise<Object>
+    +listarPresets(): List<Object>
+    +importarPreset(req): Promise<Object>
+  }
+
+  class JornadaService {
+    -usuarioRepository: UsuarioRepository
+    -empresaRepository: EmpresaRepository
+    +listar(req): Promise<Object>
+    +salvarOuAtualizar(dados, req): Promise<Object>
+    +atualizarPorId(id, dados, req): Promise<Object>
+    +deletar(id, req): Promise<Boolean>
+    -_validarBloqueioAntiRasura(params): Promise<void>
+  }
+
+  class JornadaComplianceService {
+    +{static} avaliarCiclo(jornadas, configEmpresa): Object
+  }
+
+  class FechamentoRdvService {
+    -usuarioRepository: UsuarioRepository
+    -empresaRepository: EmpresaRepository
+    -uploadRepository: UploadRepository
+    +listar(req): Promise<Object>
+    +obterCicloCompleto(req): Promise<Object>
+    +assinarMotorista(dados, req): Promise<Object>
+    +assinarEmpresa(id, dados, req): Promise<Object>
+    +retificar(id, dados, req): Promise<Object>
+    +verificarIntegridade(id, req): Promise<Object>
+  }
+
+  class RelatorioEnvelopeService {
+    -usuarioRepository: UsuarioRepository
+    -empresaRepository: EmpresaRepository
+    -veiculoRepository: VeiculoRepository
+    +gerarEnvelope(req): Promise<Object>
+  }
+
+  class AuditService {
+    -usuarioRepository: UsuarioRepository
+    -empresaRepository: EmpresaRepository
+    +{static} registrar(params): Promise<Object>
+    +listar(req): Promise<Object>
+  }
+
+  class RotaAuditoriaService {
+    -viagemRepository: ViagemRepository
+    -usuarioRepository: UsuarioRepository
+    -empresaRepository: EmpresaRepository
+    +{static} calcularDistanciaHaversineKm(lat1, lon1, lat2, lon2): Number
+    +{static} analisarTrilhaGps(params): Object
+    +registrarPontosLote(viagemId, pontos, req): Promise<Object>
+    +obterAuditoriaRota(viagemId, req): Promise<Object>
   }
 }
 
 package "Camada de Repositories (Data Access Object / Mongoose)" #FFF3E0 {
-  class BaseRepository<T> {
-    #model: Model<T>
-    +criar(dados): Promise<T>
-    +buscarPorID(id): Promise<T>
-    +listar(req, filtrosOverride): Promise<Object>
-    +atualizar(id, dados): Promise<T>
-    +deletar(id): Promise<Boolean>
-  }
-
-  class ViagemRepository extends BaseRepository {
+  class ViagemRepository {
     +buscarViagemAtivaDoMotorista(usuarioId): Promise<Object>
     +buscarViagemAtivaDoVeiculo(veiculoId): Promise<Object>
     +buscarUltimaKmDoVeiculo(veiculoId): Promise<Number>
   }
 
-  class DespesaRepository extends BaseRepository {
+  class DespesaRepository {
     +buscarPorViagem(viagemId): Promise<List>
   }
 
-  class UsuarioRepository extends BaseRepository {
+  class UsuarioRepository {
     +buscarPorEmail(email): Promise<Object>
     +buscarPorCpf(cpf): Promise<Object>
   }
 
-  class EmpresaRepository extends BaseRepository {
+  class EmpresaRepository {
     +buscarPorCnpj(cnpj): Promise<Object>
     +contarMotoristas(empresaId): Promise<Number>
     +contarVeiculos(empresaId): Promise<Number>
   }
 
-  class VeiculoRepository extends BaseRepository {
+  class VeiculoRepository {
     +buscarPorPlaca(placa): Promise<Object>
+  }
+
+  class RotaMetaRepository {
+    +listar(filtros, opcoes): Promise<Object>
+    +buscarPorID(id): Promise<Object>
+    +listarAtivasPorEmpresa(empresaIds): Promise<List>
+    +criar(dados): Promise<Object>
+    +atualizar(id, dados): Promise<Object>
+    +deletar(id): Promise<Boolean>
   }
 
   class UploadRepository {
@@ -189,17 +366,40 @@ package "Camada de Repositories (Data Access Object / Mongoose)" #FFF3E0 {
   }
 }
 
-package "Camada Cross-Cutting (Helpers & Tratamento de Erros)" #FDF2E9 {
+package "Camada Cross-Cutting (Helpers, Validadores de Domínio & Erros)" #FDF2E9 {
   class ValidationHelper {
     +{static} ensureExists(resource, resourceName): Object
     +{static} validateCnpj(repository, cnpj, id): Promise<void>
     +{static} validateEmail(repository, email, id, message): Promise<void>
+    +{static} resolverEmpresasEscopo(repo, usuario, opts): Promise<List>
   }
 
   class AuthHelper {
     +{static} gerarAccessToken(payload): String
     +{static} gerarRefreshToken(payload): String
     +{static} verificarToken(token, segredo): Object
+  }
+
+  class ChaveNfeHelper {
+    +{static} sanitizarChaveNfe(valor): String
+    +{static} isValidChaveNfe(valor): Boolean
+    +{static} parseChaveNfe(valor): Object
+  }
+
+  class EmpresaConfigHelper {
+    +{static} getDefaultEmpresaConfiguracoes(): Object
+    +{static} mergeDeepConfig(base, override): Object
+    +{static} resolverConfiguracoesEmpresa(empresaOrId, model): Promise<Object>
+    +{static} calcularCicloReferencia(dataInput, diaInicioCiclo): Object
+    +{static} obterIntervaloCiclo(cicloReferencia, diaInicioCiclo): Object
+  }
+
+  class ViagemDomainValidator {
+    +{static} validar(viagem, ultimaKmVeiculo): Object
+  }
+
+  class DespesaDomainValidator {
+    +{static} validar(despesa, viagem, opcoes): Object
   }
 
   class CustomError extends Error {
@@ -210,25 +410,59 @@ package "Camada Cross-Cutting (Helpers & Tratamento de Erros)" #FDF2E9 {
   }
 }
 
-' Relacionamentos entre Camadas
+' RELACIONAMENTOS ENTRE CAMADAS
+SyncPayloadLimitMiddleware ..> SyncController : HTTP 413 (> 100 KiB)
+SyncPayloadLimitMiddleware ..> RotaAuditoriaController : HTTP 413 (> 100 KiB)
+NoSqlSanitizeMiddleware ..> AuthMiddleware : sanitiza req.body/query
+
 AuthController --> AuthService
+UsuarioController --> UsuarioService
+EmpresaController --> EmpresaService
+VeiculoController --> VeiculoService
 ViagemController --> ViagemService
 DespesaController --> DespesaService
 SyncController --> SyncService
-EmpresaController --> EmpresaService
-VeiculoController --> VeiculoService
+AnalyticsController --> AnalyticsService
+AnalyticsController --> MediaMetaService
+RelatorioController --> RelatorioEnvelopeService
+RotaMetaController --> RotaMetaService
+JornadaController --> JornadaService
+FechamentoRdvController --> FechamentoRdvService
+AuditController --> AuditService
+RotaAuditoriaController --> RotaAuditoriaService
 
+AuthService --> UsuarioRepository
+UsuarioService --> UsuarioRepository
+EmpresaService --> EmpresaRepository
+VeiculoService --> VeiculoRepository
 ViagemService --> ViagemRepository
 DespesaService --> DespesaRepository
 DespesaService --> UploadService
-EmpresaService --> EmpresaRepository
-VeiculoService --> VeiculoRepository
-AuthService --> UsuarioRepository
 UploadService --> UploadRepository
+RotaMetaService --> RotaMetaRepository
+FechamentoRdvService --> UploadRepository
+RotaAuditoriaService --> ViagemRepository
 
-DespesaService ..> ValidationHelper : usa
-ViagemService ..> ValidationHelper : usa
-EmpresaService ..> ValidationHelper : usa
-AuthService ..> AuthHelper : usa
+ViagemService ..> MediaMetaService : resolve meta
+ViagemService ..> ViagemDomainValidator : valida
+DespesaService ..> DespesaDomainValidator : valida
+DespesaService ..> ChaveNfeHelper : valida chave NF-e
+DespesaService ..> AuditService : registra
+RotaMetaService ..> AuditService : registra
+EmpresaService ..> AuditService : registra
+EmpresaService ..> EmpresaConfigHelper : herança matriz
+JornadaService ..> JornadaComplianceService : avalia CLT
+JornadaService ..> EmpresaConfigHelper : ciclo/config
+FechamentoRdvService ..> JornadaComplianceService : avalia CLT
+FechamentoRdvService ..> AuditService : registra
+RelatorioEnvelopeService ..> EmpresaConfigHelper : ciclo/config
+RotaAuditoriaService ..> EmpresaConfigHelper : política GPS
+SyncService ..> MediaMetaService : resolve meta
+SyncService ..> ChaveNfeHelper : valida chave NF-e
+SyncService ..> EmpresaConfigHelper : políticas
+SyncService ..> ViagemDomainValidator : valida
+SyncService ..> DespesaDomainValidator : valida
+AuthService ..> AuthHelper : JWT
+EmpresaService ..> ValidationHelper : valida
 
 @enduml

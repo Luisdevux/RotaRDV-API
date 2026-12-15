@@ -92,6 +92,31 @@ class UploadService {
                 // 4. Processamento da Imagem ou Sanitização de SVG (suporta arquivo temporário em disco ou buffer em memória)
                 if (ext !== 'svg') {
                     const inputSource = hasTempFile ? file.tempFilePath : file.data;
+
+                    // Validação de magic bytes (OWASP A08) — JPEG (FF D8 FF) ou PNG (89 50 4E 47)
+                    let headerBuf;
+                    if (hasTempFile) {
+                        const fh = await fs.promises.open(file.tempFilePath, 'r');
+                        try {
+                            headerBuf = Buffer.alloc(8);
+                            await fh.read(headerBuf, 0, 8, 0);
+                        } finally {
+                            await fh.close();
+                        }
+                    } else {
+                        headerBuf = Buffer.isBuffer(file.data) ? file.data.subarray(0, 8) : Buffer.alloc(0);
+                    }
+                    const isJpeg = headerBuf.length >= 3 && headerBuf[0] === 0xFF && headerBuf[1] === 0xD8 && headerBuf[2] === 0xFF;
+                    const isPng = headerBuf.length >= 4 && headerBuf[0] === 0x89 && headerBuf[1] === 0x50 && headerBuf[2] === 0x4E && headerBuf[3] === 0x47;
+                    if (!isJpeg && !isPng) {
+                        throw new CustomError({
+                            statusCode: HttpStatusCodes.BAD_REQUEST.code,
+                            errorType: 'validationError',
+                            field: 'file',
+                            customMessage: 'Assinatura binária da imagem inválida. Envie um arquivo JPEG ou PNG autêntico.',
+                        });
+                    }
+
                     const transformer = sharp(inputSource).rotate();
 
                     // Só redimensiona se passar width/height
@@ -149,7 +174,9 @@ class UploadService {
                     statusCode: HttpStatusCodes.INTERNAL_SERVER_ERROR.code,
                     errorType: 'processingError',
                     field: 'file',
-                    customMessage: `Falha ao processar ou fazer upload do arquivo. Detalhe: ${error.message}`
+                    customMessage: process.env.NODE_ENV === 'production'
+                        ? 'Falha ao processar ou fazer upload do arquivo.'
+                        : `Falha ao processar ou fazer upload do arquivo. Detalhe: ${error.message}`
                 });
             }
         } finally {
@@ -243,8 +270,6 @@ class UploadService {
      */
     async substituirMultiplasImagens(files, imagensAntigas = [], options = {}) {
         const resultados = await this.processarMultiplasImagens(files, options);
-
-        const urls = resultados.map(r => r.url);
 
         // Deleta antigas em background
         if (imagensAntigas && imagensAntigas.length > 0) {

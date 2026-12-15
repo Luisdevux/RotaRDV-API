@@ -5,122 +5,156 @@ skinparam roundCorner 8
 skinparam shadowing false
 skinparam sequenceMessageAlign center
 
-title **Diagrama de Sequência UML: Autenticação JWT, Sessão e Renovação Transparente (RotaRDV)**
+title **Diagrama de Sequência UML: Autenticação JWT (HS256 Fixado), Refresh Mobile e Sessão BFF com Cookies HttpOnly**
 
-actor "Usuário / Motorista" as User #LightGreen
-participant "App Móvel RotaRDV\n(Flutter / DioClient & AuthInterceptor)" as Client #LightBlue
+actor "Motorista / Gestor" as User #LightGreen
+participant "App Móvel Flutter\n(DioClient & AuthInterceptor)" as Mobile #LightBlue
+participant "Navegador Web\n(Painel React)" as Browser #F4ECF7
+participant "Painel Web BFF\n(Next.js / NextAuth & /api/proxy/*)" as BFF #E8DAEF
 participant "API Gateway\n(Express / AuthMiddleware)" as Gateway #LightYellow
-participant "AuthService" as Service #LightCyan
-participant "Bcrypt Helper" as Bcrypt #Wheat
+participant "AuthService & Bcrypt" as Service #LightCyan
 participant "MongoDB\n(Coleção: usuarios)" as DB #PeachPuff
-participant "Google Identity\n(google-auth-library)" as GoogleAuth #LightGray
 
-== Cenário 1: Autenticação Local (E-mail e Senha) ==
+== Cenário 1: Autenticação Mobile (E-mail e Senha) com Algoritmo HS256 Fixado ==
 
-User -> Client: Informa e-mail e senha e clica em "Entrar"
-activate Client
+User -> Mobile: Informa e-mail e senha e toca em "Entrar"
+activate Mobile
 
-Client -> Gateway: POST /login { email, senha }
+Mobile -> Gateway: POST /login { email, senha }
 activate Gateway
-
-Gateway -> Gateway: Validar Payload via LoginSchema (Zod)
-Gateway -> Service: login(email, senha)
+Gateway -> Gateway: strictRateLimit + Validar LoginSchema (Zod)
+Gateway -> Service: login({ email, senha })
 activate Service
 
-Service -> DB: findOne({ email }).select('+senha +refreshtoken')
+Service -> DB: buscarPorEmail(email) [+senha, +refreshtoken]
 activate DB
 DB --> Service: Documento do Usuário
 deactivate DB
 
-Service -> Service: Validar se status === 'ativo'\ne email_verificado === true
-alt Usuário Inativo ou E-mail Não Verificado
-    Service --> Gateway: throw CustomError(403, "Conta inativa ou e-mail pendente")
-    Gateway --> Client: HTTP 403 Forbidden
-    Client --> User: Exibe alerta de conta inativa/verificação
-else Usuário Ativo e Verificado
-    Service -> Bcrypt: compare(senhaInformada, usuario.senha)
-    activate Bcrypt
-    Bcrypt --> Service: Senha confere (true)
-    deactivate Bcrypt
-
-    Service -> Service: Gerar accessToken (Expira em 30 min)\nGerar refreshToken (Expira em 30 dias)
-    Service -> DB: updateOne({ _id }, { refreshtoken: hash(refreshToken) })
+Service -> Service: Validar status === 'ativo' e email_verificado === true
+alt Conta Inativa ou E-mail Pendente
+    Service --> Gateway: throw CustomError(403, "Conta inativa ou verificação pendente")
+    Gateway --> Mobile: HTTP 403 Forbidden
+    Mobile --> User: Exibe alerta de conta inativa / verificação
+else Conta Ativa e Verificada
+    Service -> Service: bcrypt.compare(senhaInformada, usuario.senha)
+    Service -> Service: Gerar accessToken stateless (HS256)\nValidar refreshToken existente via jwt.verify(..., { algorithms: ['HS256'] })\nou emitir novo refreshToken (HS256)
+    Service -> DB: armazenarTokens(userId, null, refreshtoken)
     activate DB
     DB --> Service: OK
     deactivate DB
 
-    Service --> Gateway: { accessToken, refreshToken, usuario }
-    deactivate Service
-    Gateway --> Client: HTTP 200 OK { tokens, usuario }
-    deactivate Gateway
-
-    Client -> Client: Armazenar tokens em SharedPreferences\nPersistir perfil localmente
-    Client --> User: Redireciona para Dashboard / Cockpit
-    deactivate Client
+    Service --> Gateway: { user: { ...perfil, accessToken, refreshtoken } }
+    Gateway --> Mobile: HTTP 200 OK { data: { user } }
+    Mobile -> Mobile: Salvar tokens em SharedPreferences\nAbrir instância Isar isolada (user_<id>)
+    Mobile --> User: Redireciona para o Cockpit
 end
+deactivate Service
+deactivate Gateway
+deactivate Mobile
 
-== Cenário 2: Renovação Transparente de Token Expirado (Refresh Automático via AuthInterceptor) ==
+== Cenário 2: Renovação Transparente Mobile via AuthInterceptor (QueuedInterceptor + Mutex) ==
 
-User -> Client: Toca em "Minhas Viagens" (Ação comum)
-activate Client
+User -> Mobile: Acessa "Minhas Viagens"
+activate Mobile
 
-Client -> Gateway: GET /viagens (Header: Bearer accessToken_Expirado)
+Mobile -> Gateway: GET /viagens (Header: Bearer accessToken_Expirado)
 activate Gateway
-
-Gateway -> Gateway: AuthMiddleware: jwt.verify(accessToken)
-Gateway --> Client: HTTP 401 Unauthorized (Token Expirado)
+Gateway -> Gateway: AuthMiddleware:\njwt.verify(token, ACCESS_SECRET, { algorithms: ['HS256'] })
+Gateway --> Mobile: HTTP 498 / 401 (Token JWT Expirado)
 deactivate Gateway
 
-note over Client
+note over Mobile
   AuthInterceptor (QueuedInterceptor) intercepta HTTP 401/498.
-  Enfileira chamadas concorrentes para evitar loops e deadlocks.
-  Dispara renovação via instância isolada _tokenDio.
+  Usa Completer como mutex contra race conditions de chamadas paralelas
+  e dispara POST /refresh pela instância isolada _tokenDio.
 end note
 
-Client -> Gateway: POST /refresh { refresh_token: storedRefreshToken }
+Mobile -> Gateway: POST /refresh { refresh_token: storedRefreshToken }
 activate Gateway
-
-Gateway -> Service: refreshToken(refreshToken)
+Gateway -> Service: refresh(userId, refreshToken)
 activate Service
-
-Service -> Service: jwt.verify(refreshToken, REFRESH_SECRET)
-Service -> DB: findById(userId).select('+refreshtoken')
+Service -> Service: jwt.verify(refreshToken, REFRESH_SECRET, { algorithms: ['HS256'] })
+Service -> DB: buscarPorID(userId, true) [+refreshtoken]
 activate DB
-DB --> Service: Usuário com refresh token
+DB --> Service: Usuário e refreshToken persistido
 deactivate DB
 
-Service -> Service: Comparar token recebido com hash persistido
-alt Token Válido e Ativo
-    Service -> Service: Gerar novo accessToken (30 min)
+Service -> Service: Validar status ativo e igualdade do refreshToken
+alt Refresh Token Válido
+    Service -> Service: Gerar novo accessToken (HS256)
+    Service --> Gateway: { user: { accessToken: novoToken, refreshtoken } }
+    Gateway --> Mobile: HTTP 200 OK { accessToken: novoToken }
+    Mobile -> Mobile: Atualiza SharedPreferences e completa Completer
+    Mobile -> Gateway: GET /viagens via _tokenDio.fetch() (Bearer novoToken)
+    Gateway --> Mobile: HTTP 200 OK { viagens: [...] }
+    Mobile --> User: Exibe viagens sem interromper a operação
+else Refresh Token Inválido ou Expirado
+    Service --> Gateway: throw CustomError(401, "Refresh token inválido ou expirado")
+    Gateway --> Mobile: HTTP 401 Unauthorized
+    note over Mobile
+      sessionExpiredNotifier.value = true
+      Dados offline no IsarDB permanecem 100% preservados.
+      HomeSessionExpiredBanner solicita reautenticação.
+    end note
+    Mobile --> User: Exibe banner de reautenticação sem perda local
+end
+deactivate Service
+deactivate Gateway
+deactivate Mobile
+
+== Cenário 3: Autenticação Web e Proxy BFF com Cookies HttpOnly (Next.js + NextAuth.js) ==
+
+User -> Browser: Informa credenciais (ou clica em "Entrar com Google")
+activate Browser
+Browser -> BFF: POST /api/auth/callback/credentials (ou /google)
+activate BFF
+
+BFF -> Gateway: POST /login (ou POST /google) via ClusterIP interno
+activate Gateway
+Gateway -> Service: Autentica credenciais / valida idToken Google (HS256)
+activate Service
+Service --> Gateway: { user: { role, accessToken, refreshtoken } }
+deactivate Service
+Gateway --> BFF: HTTP 200 OK { user }
+deactivate Gateway
+
+BFF -> BFF: Validar role em [superAdmin, admin, gestor]\n(Motorista recebe bloqueio MotoristaRestrito)
+BFF -> BFF: Armazenar accessToken e refreshToken exclusivamente\nno JWT criptografado do servidor (NextAuth)
+BFF --> Browser: Set-Cookie __Secure-next-auth.session-token\n(HttpOnly, SameSite=Lax, Secure — MaxAge 3 dias)
+deactivate BFF
+
+note over Browser, BFF
+  SEGURANÇA BFF: session() nunca envia accessToken nem refreshToken ao Browser.
+  Todas as requisições autenticadas passam pelo proxy /api/proxy/[...path].
+end note
+
+User -> Browser: Navega para Dashboard / Viagens
+Browser -> BFF: GET /api/proxy/viagens (Cookie HttpOnly enviado automaticamente)
+activate BFF
+BFF -> BFF: Validar prefixo na ALLOWED_PREFIXES\nDecodificar JWT do cookie (getToken)
+
+opt Access Token com expiração <= 20s (proativo) ou Upstream retorna HTTP 498/401
+    BFF -> Gateway: POST /refresh { refresh_token } (server-side)
+    activate Gateway
+    Gateway -> Service: refresh() com jwt.verify(..., { algorithms: ['HS256'] })
+    activate Service
     Service --> Gateway: { accessToken: novoToken }
     deactivate Service
-
-    Gateway --> Client: HTTP 200 OK { accessToken: novoToken }
+    Gateway --> BFF: HTTP 200 OK { accessToken: novoToken }
     deactivate Gateway
-
-    Client -> Client: Atualiza SharedPreferences com novo accessToken
-
-    note over Client
-      Reexecuta automaticamente a requisição
-      original enfileirada via dio.fetch() com novo token.
-    end note
-    Client -> Gateway: GET /viagens (Header: Bearer novoAccessToken)
-    activate Gateway
-    Gateway --> Client: HTTP 200 OK { viagens: [...] }
-    deactivate Gateway
-
-    Client --> User: Renderiza tela de viagens normalmente
-    deactivate Client
-else Refresh Token Expirado ou Inválido
-    Service --> Gateway: throw CustomError(401, "Sessão expirada")
-    Gateway --> Client: HTTP 401 Unauthorized
-    note over Client
-      sessionExpiredNotifier.value = true
-      Dados offline locais (Isar) são 100% preservados!
-      HomeViewModel exibe HomeSessionExpiredBanner
-      com ação de reautenticação sem perda de dados.
-    end note
-    Client --> User: Exibe banner "Sessão expirada na nuvem" (HomeSessionExpiredBanner)
+    BFF -> BFF: Re-criptografar JWT atualizado (encode)
 end
+
+BFF -> Gateway: GET /viagens (Authorization: Bearer accessToken)
+activate Gateway
+Gateway -> Gateway: AuthMiddleware: jwt.verify(..., { algorithms: ['HS256'] })\n+ checar refreshtoken e status ativo no MongoDB
+Gateway --> BFF: HTTP 200 OK { viagens }
+deactivate Gateway
+
+BFF --> Browser: HTTP 200 OK { viagens }\n+ Set-Cookie HttpOnly atualizado (se houve refresh silencioso)
+deactivate BFF
+Browser --> User: Renderiza painel gerencial com isolamento total de tokens
+deactivate Browser
 
 @enduml

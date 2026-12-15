@@ -5,12 +5,14 @@ skinparam defaultFontName Arial
 skinparam roundCorner 8
 skinparam shadowing false
 
-title **Diagrama de Classes da Arquitetura Mobile (Flutter / IsarDB / Dio / Provider - RotaRDV)**
+title **Diagrama de Classes da Arquitetura Mobile (Flutter / IsarDB / Dio / Provider - RotaRDV v2.1)**
 
-package "Camada de Persistência Local (Isar Database)" #E8F8F5 {
+package "Camada de Persistência Local (Isar Database - Isolada por Usuário)" #E8F8F5 {
   class LocalDatabase {
-    +{static} Isar isar
+    -{static} _isar: Isar?
+    +{static} Isar get isar
     +{static} Future<void> init()
+    +{static} Future<void> openForUser(userId)
   }
 
   enum CategoriaDespesa {
@@ -24,16 +26,30 @@ package "Camada de Persistência Local (Isar Database)" #E8F8F5 {
   class ViagemCollection <<(C,#A9DFBF) Isar Collection>> {
     +id: Id <<autoIncrement>>
     +uuid: String <<@Index unique>>
+    +veiculoId: String?
+    +veiculoPlaca: String?
+    +veiculoModelo: String?
+    +veiculoNumeroFrota: String?
     +origemCidade: String
     +origemEstado: String
+    +pontoIntermediarioNome: String?
     +destinoCidade: String
     +destinoEstado: String
+    +regimeCarga: String?
+    +capacidadeUtilizada: double?
+    +unidadeCarga: String?
+    +trechosJson: String?
+    +rotaMetaId: String?
+    +metaKmL: double?
+    +metaKmPadrao: double?
     +kmInicial: double
     +kmFinal: double?
+    +valorAdiantamento: double?
     +dataInicio: DateTime
     +dataFim: DateTime?
     +status: String
     +statusSincronizacao: String <<@Index>>
+    +motivoErroValidacao: String?
   }
 
   class DespesaCollection <<(C,#A9DFBF) Isar Collection>> {
@@ -44,7 +60,13 @@ package "Camada de Persistência Local (Isar Database)" #E8F8F5 {
     +valorTotal: double
     +data: DateTime
     +local: String?
-    +descricao: String?
+    +numeroNota: String?
+    +chaveNfe: String?
+    +cnpjFornecedor: String?
+    +origemLeitura: String?
+    +latitude: double?
+    +longitude: double?
+    +precisaoGps: double?
     +fotoAnexoLocalPath: String?
     +fotoAnexoUrl: String?
     +fotoTiradaNoApp: bool?
@@ -52,6 +74,67 @@ package "Camada de Persistência Local (Isar Database)" #E8F8F5 {
     +valorLitro: double?
     +tipoCombustivel: String?
     +kmAtual: double?
+    +tanqueCheio: bool?
+    +pagoPeloMotorista: bool?
+    +statusAuditoria: String?
+    +motivoReprovacao: String?
+    +statusSincronizacao: String <<@Index>>
+  }
+
+  class RotaMetaCollection <<(C,#A9DFBF) Isar Collection>> {
+    +id: Id <<autoIncrement>>
+    +remoteId: String <<@Index unique>>
+    +origemCidade: String
+    +origemEstado: String?
+    +origemLocal: String?
+    +unidadeProdutora: String?
+    +destinoCidade: String
+    +destinoEstado: String?
+    +destinoLocal: String?
+    +regimeCarga: String?
+    +kmPadrao: double?
+    +metasPorEixoJson: String?
+    +versaoTabela: String?
+    --
+    +obterMetaParaEixo(codigoEixo): double?
+    +get tituloResumo(): String
+  }
+
+  class JornadaDiariaCollection <<(C,#A9DFBF) Isar Collection>> {
+    +id: Id <<autoIncrement>>
+    +uuid: String <<@Index unique>>
+    +dataReferencia: String <<@Index unique>>
+    +cicloReferencia: String <<@Index>>
+    +tipoDia: String
+    +cidadeFolga: String?
+    +veiculoId: String?
+    +viagemId: String?
+    +inicioLocal: String?
+    +inicioHora: String?
+    +inicioKm: double?
+    +refeicaoInicio: String?
+    +refeicaoTermino: String?
+    +pernoiteLocal: String?
+    +pernoiteHora: String?
+    +pernoiteKm: double?
+    +tempoEsperaJson: String?
+    +eventosJson: String?
+    +ocorrenciasJson: String?
+    +fechamentoRdvId: String?
+    +statusSincronizacao: String <<@Index>>
+  }
+
+  class PontoGpsCollection <<(C,#A9DFBF) Isar Collection>> {
+    +id: Id <<autoIncrement>>
+    +uuid: String <<@Index unique>>
+    +viagemId: String <<@Index>>
+    +latitude: double
+    +longitude: double
+    +precisao: double?
+    +velocidadeKmh: double?
+    +altitude: double?
+    +heading: double?
+    +capturadoEm: DateTime <<@Index>>
     +statusSincronizacao: String <<@Index>>
   }
 }
@@ -59,18 +142,14 @@ package "Camada de Persistência Local (Isar Database)" #E8F8F5 {
 package "Camada de Rede & Comunicação HTTP (Dio Client)" #EBF5FB {
   class DioClient {
     -{static} _dio: Dio
-    -{static} _initialized: bool
     +{static} sessionExpiredNotifier: ValueNotifier<bool>
-    +{static} Dio get instance
-    +{static} String get baseUrl
     +{static} void init()
     +{static} void resetSessionExpired()
     +{static} Future<Response<T>> get<T>(path, ...)
     +{static} Future<Response<T>> post<T>(path, ...)
-    +{static} Future<Response<T>> put<T>(path, ...)
     +{static} Future<Response<T>> patch<T>(path, ...)
     +{static} Future<Response<T>> delete<T>(path, ...)
-    +{static} Future<Response<T>> uploadFile<T>(path, file, fieldName, ...)
+    +{static} Future<Response<T>> uploadFile<T>(path, file, ...)
   }
 
   class AuthInterceptor extends QueuedInterceptor {
@@ -90,7 +169,7 @@ package "Camada de Rede & Comunicação HTTP (Dio Client)" #EBF5FB {
   }
 }
 
-package "Camada de Serviços de Negócio & Sincronização" #F0F4C3 {
+package "Camada de Serviços Offline-First, GPS, Leitura Fiscal & RDV" #F0F4C3 {
   class AuthService {
     -_googleSignIn: GoogleSignIn
     +login(email, senha): Future<Map?>
@@ -100,23 +179,86 @@ package "Camada de Serviços de Negócio & Sincronização" #F0F4C3 {
 
   class SyncService <<(S,#AED6F1) Singleton>> {
     -{static} _instance: SyncService
-    +isSyncing: bool
+    +isSyncingNotifier: ValueNotifier<bool>
+    +syncStateNotifier: ValueNotifier<SyncState>
     +syncEventNotifier: ValueNotifier<int>
     +initConnectivityListener(): void
-    +syncAll(maxRetries): Future<void>
+    +syncAll(maxRetries): Future<bool>
     +pushSync(): Future<void>
     +pullSync(): Future<void>
     +hasPendingSync(): Future<bool>
     +getPendingSyncSummary(): Future<PendingSyncSummary>
-    +resolverOuRecuperarFotoLocal(despesaUuid, caminhoAtual): Future<String?>
+    +resolverOuRecuperarFotoLocal(uuid, path): Future<String?>
   }
 
   class PendingSyncSummary {
     +viagensPendentes: int
     +despesasPendentes: int
     +fotosPendentes: int
+    +jornadasPendentes: int
+    +pontosGpsPendentes: int
+    +itensComErroValidacao: int
     +totalPendencias: int
     +hasPending: bool
+  }
+
+  class SyncBatchHelper {
+    +{static} defaultMaxBatchBytes: int = 92160
+    +{static} estimateUtf8Bytes(payload): int
+    +{static} chunkByByteBudget(items, entityKey, maxBytes): List
+    +{static} sendAdaptiveChunks(entityKey, items, sender, onBatchCommitted): Future<SyncChunkExecutionSummary>
+  }
+
+  class BackgroundLocationService <<(S,#AED6F1) Singleton>> {
+    -{static} _instance: BackgroundLocationService
+    +isTrackingNotifier: ValueNotifier<bool>
+    +pontosCapturadosNotifier: ValueNotifier<int>
+    +statusMessageNotifier: ValueNotifier<String?>
+    +{static} calcularDistanciaMetros(lat1, lon1, lat2, lon2): double
+    +{static} devePersistirLeitura(params): bool
+    +carregarPoliticaEmpresa(): Future<RastreamentoPolicy>
+    +sincronizarComViagemAtiva(viagemUuid): Future<void>
+    +startTracking(viagemId, policy): Future<bool>
+    +stopTracking(): Future<void>
+  }
+
+  class RastreamentoPolicy {
+    +ativo: bool
+    +intervaloSegundos: int
+    +distanciaMinimaMetros: int
+    +precisaoMaximaMetros: double
+    +{static} fromConfigMap(companyConfig): RastreamentoPolicy
+  }
+
+  class CupomFiscalParser {
+    +{static} sanitizarDigitos(raw): String
+    +{static} isValidChaveNfe(raw): bool
+    +{static} parseChave44(raw, ...): CupomFiscalResultado?
+    +{static} parseQrCode(rawContent): CupomFiscalResultado?
+    +{static} parseOcrText(rawText): CupomFiscalResultado?
+  }
+
+  class CupomFiscalResultado {
+    +origemLeitura: String
+    +chaveNfe: String?
+    +cnpjFornecedor: String?
+    +uf: String?
+    +numeroNota: String?
+    +valorTotal: double?
+    +litros: double?
+    +valorLitro: double?
+    +tipoCombustivel: String?
+  }
+
+  class CupomOcrService {
+    +{static} extrairDeImagem(imageFile): Future<CupomFiscalResultado?>
+  }
+
+  class JornadaHelper {
+    +{static} isHoraValida(value, permitirVazio): bool
+    +{static} normalizarHora(value): String
+    +{static} diffMinutos(ini, fim): int
+    +{static} calcularCiclo(dt, diaInicioCiclo): String
   }
 
   class StorageCleanerService {
@@ -130,21 +272,22 @@ package "Camada de Serviços de Negócio & Sincronização" #F0F4C3 {
   }
 }
 
-package "Camada de Apresentação & Gerência de Estado (MVVM / Provider)" #FEF9E7 {
+package "Camada de Apresentação, ViewModels & Widgets Especializados (MVVM / Provider)" #FEF9E7 {
   class AuthViewModel extends ChangeNotifier {
     -_authService: AuthService
     +isLoadingLocal: bool
     +isLoadingGoogle: bool
-    +errorMessage: String?
     +currentUser: Map<String, dynamic>?
     +currentVehicle: Map<String, dynamic>?
-    +isAuthenticated: bool
+    +availableVehicles: List<Map>
+    +permitirTrocarVeiculo: bool
+    +exigirNumeroNotaAbastecimento: bool
+    +exigirComprovanteFoto: bool
     +checkAuth(): Future<bool>
     +login(email, senha): Future<bool>
     +loginWithGoogle(): Future<bool>
-    +logout(): Future<void>
-    +fetchProfile(): Future<void>
-    +reloadUserFromStorage(): Future<void>
+    +logout(clearDatabase): Future<void>
+    +fetchProfile(force): Future<void>
   }
 
   class HomeViewModel extends ChangeNotifier {
@@ -153,9 +296,9 @@ package "Camada de Apresentação & Gerência de Estado (MVVM / Provider)" #FEF9
     +isLoading: bool
     +ultimasViagens: List<ViagemCollection>
     +isSessionExpired: bool
-    +veiculo: Map<String, dynamic>?
     +init(): Future<void>
     +carregarDadosBancoLocal(): Future<void>
+    +refresh(): Future<void>
   }
 
   class DespesaViewModel extends ChangeNotifier {
@@ -163,21 +306,21 @@ package "Camada de Apresentação & Gerência de Estado (MVVM / Provider)" #FEF9
     -_syncService: SyncService
     +despesas: List<DespesaCollection>
     +isLoading: bool
-    +currentViagemId: String?
-    +errorMessage: String?
+    +totalGasto: double
     +carregarDespesas(viagemUuid): Future<void>
-    +salvarDespesa(despesa, fotoPath): Future<bool>
-    +deletarDespesa(uuid): Future<bool>
-    +calcularMetricasViagem(viagem): MetricasConsumoViagem
+    +salvarDespesa(despesa, fotoPath, ...): Future<bool>
+    +excluirDespesa(despesa): Future<bool>
+    +calcularMetricasConsumo(despesas): MetricasConsumoViagem
   }
 
   class MetricasConsumoViagem {
     +totalLitros: double
+    +totalLitrosArla: double
     +kmPercorridoTotal: double
     +mediaConsumoGeral: double?
     +totalAbastecimentos: int
-    +mediaUltimoAbastecimento: double?
     +temDadosAbastecimento: bool
+    +temArla: bool
   }
 
   class ThemeProvider extends ChangeNotifier {
@@ -185,32 +328,88 @@ package "Camada de Apresentação & Gerência de Estado (MVVM / Provider)" #FEF9
     +isDark: bool
     +toggleTheme(): void
   }
+
+  class CupomQrScannerModal <<Widget>> {
+    -_controller: MobileScannerController
+    +build(context): Widget
+  }
+
+  class SignaturePadWidget <<Widget>> {
+    +controller: SignaturePadController
+    +height: double
+    +build(context): Widget
+  }
+
+  class SignaturePadController extends ChangeNotifier {
+    -_strokes: List<List<Offset>>
+    +isEmpty: bool
+    +startStroke(point): void
+    +appendPoint(point): void
+    +undo(): void
+    +clear(): void
+    +exportPngBytes(width, height): Future<Uint8List?>
+  }
+
+  class ViagemMetaPerformanceCard <<Widget>> {
+    +viagem: ViagemCollection
+    +metricas: MetricasConsumoViagem
+    +build(context): Widget
+  }
+
+  class ViagemAcertoCard <<Widget>> {
+    +viagem: ViagemCollection
+    +despesas: List<DespesaCollection>
+    +build(context): Widget
+  }
 }
 
-' Relacionamentos
+' RELACIONAMENTOS
 LocalDatabase ..> ViagemCollection : gerencia
 LocalDatabase ..> DespesaCollection : gerencia
+LocalDatabase ..> RotaMetaCollection : gerencia
+LocalDatabase ..> JornadaDiariaCollection : gerencia
+LocalDatabase ..> PontoGpsCollection : gerencia
+
 DespesaCollection "0..*" --> "1" ViagemCollection : viagemId
+PontoGpsCollection "0..*" --> "1" ViagemCollection : viagemId
+JornadaDiariaCollection "0..*" --> "0..1" ViagemCollection : viagemId
+ViagemCollection "0..*" --> "0..1" RotaMetaCollection : rotaMetaId
 
 DioClient *-- AuthInterceptor : intercepta_auth
 DioClient *-- TimeLoggingInterceptor : mede_latencia
 
 AuthService --> DioClient : requisições_api
 AuthViewModel --> AuthService : autentica
-AuthViewModel --> LocalDatabase : limpa_troca_usuario
+AuthViewModel --> LocalDatabase : openForUser
 
 HomeViewModel --> AuthViewModel : observa_perfil
 HomeViewModel --> LocalDatabase : lê_viagens
 HomeViewModel --> SyncService : escuta_syncEventNotifier
 HomeViewModel ..> DioClient : escuta_sessionExpiredNotifier
+HomeViewModel --> BackgroundLocationService : sincroniza_rastreamento
 
 DespesaViewModel --> LocalDatabase : persiste_despesa
 DespesaViewModel --> SyncService : aciona_sync
 DespesaViewModel ..> MetricasConsumoViagem : gera
 
 SyncService --> DioClient : push_pull_upload
-SyncService --> LocalDatabase : atualiza_registros
+SyncService --> LocalDatabase : atualiza_5_coleções
+SyncService --> SyncBatchHelper : fatiamento_HTTP_413
 SyncService --> StorageCleanerService : expurgo_fotos_antigas
 SyncService ..> PendingSyncSummary : emite
+
+BackgroundLocationService --> LocalDatabase : persiste_ponto_gps
+BackgroundLocationService --> SyncService : dispara_push
+BackgroundLocationService ..> RastreamentoPolicy : aplica_política
+
+CupomOcrService --> CupomFiscalParser : parseOcrText
+CupomQrScannerModal --> CupomFiscalParser : parseQrCode
+CupomFiscalParser ..> CupomFiscalResultado : retorna
+
+SignaturePadWidget *-- SignaturePadController : controla_canvas
+ViagemMetaPerformanceCard --> ViagemCollection : metaKmL
+ViagemMetaPerformanceCard --> MetricasConsumoViagem : mediaConsumoGeral
+ViagemAcertoCard --> ViagemCollection : valorAdiantamento
+ViagemAcertoCard --> DespesaCollection : pagoPeloMotorista
 
 @enduml

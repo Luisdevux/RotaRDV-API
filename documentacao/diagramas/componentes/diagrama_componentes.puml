@@ -8,63 +8,94 @@ skinparam shadowing false
 title **Diagrama de Componentes UML: Arquitetura de Software do Ecossistema RotaRDV**
 
 package "Cliente Móvel: tcc-despesas-mobile (Flutter / Dart)" #E8F8F5 {
-  [Navigation Shell & Tabs\n(Widgets Flutter / 4 Abas)] as Comp_UI
+  [Navigation Shell & Telas\n(Cockpit, Viagens, Despesas,\nDiário RDV & SignaturePadWidget)] as Comp_UI
   [MVVM ViewModels (Provider)\n(Auth, Home, Despesa, Theme)] as Comp_VM
-  [Sync Engine\n(SyncService & Connectivity)] as Comp_Sync
-  [Storage Cleaner Service\n(Exclusão > 15 dias)] as Comp_Cleaner
-  [Local Database\n(Isar NoSQL Database)] as Comp_Isar
-  [HTTP Client Resiliente\n(DioClient + QueuedInterceptor + TimeLogging)] as Comp_Dio
+  [Leitura Fiscal Offline\n(CupomQrScannerModal, CupomOcrService\nML Kit & CupomFiscalParser Mód. 11)] as Comp_Fiscal
+  [Telemetria GPS Background\n(BackgroundLocationService /\nGeolocator + Filtro Haversine)] as Comp_GPS
+  [Sync Engine Adaptativo\n(SyncService, SyncBatchHelper <= 90 KiB,\nSplit HTTP 413 & Connectivity)] as Comp_Sync
+  [Storage Cleaner Service\n(Limpeza Comprovantes > 15 dias)] as Comp_Cleaner
+  [LocalDatabase Embarcado\n(Isar NoSQL por Usuário:\n5 Coleções Offline-First)] as Comp_Isar
+  [HTTP Client Resiliente\n(DioClient + AuthInterceptor\nQueuedInterceptor + TimeLogging)] as Comp_Dio
 
   Comp_UI ..> Comp_VM : interage
+  Comp_UI ..> Comp_Fiscal : captura QR / OCR
   Comp_VM ..> Comp_Isar : lê / escreve
-  Comp_VM ..> Comp_Sync : notifica eventos
-  Comp_Sync ..> Comp_Isar : consulta pendências
-  Comp_Sync ..> Comp_Cleaner : dispara limpeza
-  Comp_Sync ..> Comp_Dio : usa para Push/Pull
+  Comp_VM ..> Comp_GPS : inicia / encerra trilha
+  Comp_VM ..> Comp_Sync : dispara sincronização
+  Comp_VM ..> Comp_Dio : consome REST online
+  Comp_GPS ..> Comp_Isar : persiste pontos GPS
+  Comp_GPS ..> Comp_Sync : aciona push periódico
+  Comp_Sync ..> Comp_Isar : consulta pendências e pull
+  Comp_Sync ..> Comp_Cleaner : executa purga local
+  Comp_Sync ..> Comp_Dio : envia lotes e mídia
 }
 
-package "Backend: tcc-despesas-api (Node.js / Express 5.2)" #EBF5FB {
-  [API Gateway & Router\n(Express 5.2 App)] as Comp_Router
-  [Middlewares Pipeline\n(Auth, RateLimit, Logs)] as Comp_Middlewares
-  [REST Controllers\n(Validação Zod Schemas)] as Comp_Controllers
-  [Domain Services\n(Regras de Domínio e RBAC)] as Comp_Services
-  [Media Processing Pipeline\n(Sharp mozjpeg 80% & DOMPurify)] as Comp_Sharp
-  [Data Access Layer\n(Mongoose Repositories & Discriminators)] as Comp_Repo
+package "Painel Web & BFF: tcc-despesas-painel (Next.js 15 / React 19)" #F4ECF7 {
+  [Interface Web Gerencial\n(App Router, TanStack Query,\nRecharts & Export jsPDF/CSV)] as Comp_WebUI
+  [Mapa de Auditoria de Rotas\n(RouteAuditMap / Leaflet 1.9.4)] as Comp_Leaflet
+  [NextAuth.js BFF & Middleware RBAC\n(Sessão JWT em Cookie HttpOnly)] as Comp_NextAuth
+  [Proxy BFF Server-Side\n(/api/proxy/[...path]\nAllowlist & Refresh Silencioso)] as Comp_Proxy
 
-  Comp_Router ..> Comp_Middlewares : filtra requisições
+  Comp_WebUI ..> Comp_Leaflet : renderiza trilha GPS
+  Comp_WebUI ..> Comp_NextAuth : autentica gestor/admin
+  Comp_WebUI ..> Comp_Proxy : chama API sem expor JWT
+  Comp_Proxy ..> Comp_NextAuth : lê/renova token no cookie
+}
+
+package "Backend API: tcc-despesas-api (Node.js 22 / Express 5.2)" #EBF5FB {
+  [API Gateway & Router\n(14 Módulos REST, Swagger /docs,\n/health & /webhook/hermes)] as Comp_Router
+  [Middlewares Pipeline\n(Helmet, CORS, NoSqlSanitize, RateLimit,\nAuth HS256 & SyncPayloadLimit 100 KiB)] as Comp_Middlewares
+  [REST Controllers & Validadores\n(Zod v4, DomainValidators &\nChaveNfeHelper Módulo 11)] as Comp_Controllers
+  [Domain Services\n(Viagem, Despesa, Sync, MediaMeta,\nRotaAuditoria, Jornada, Compliance CLT,\nFechamentoRDV, Analytics, Audit)] as Comp_Services
+  [Media Processing Pipeline\n(UploadService: Magic Bytes,\nSharp mozjpeg 80% & DOMPurify SVG)] as Comp_Sharp
+  [Data Access Layer\n(Mongoose Repositories, Discriminators\n& UploadRepository via MinIO SDK)] as Comp_Repo
+
+  Comp_Router ..> Comp_Middlewares : filtra e protege
   Comp_Middlewares ..> Comp_Controllers : despacha
-  Comp_Controllers ..> Comp_Services : orquestra
-  Comp_Services ..> Comp_Sharp : processa imagens
-  Comp_Services ..> Comp_Repo : persiste dados
+  Comp_Controllers ..> Comp_Services : orquestra domínio
+  Comp_Services ..> Comp_Sharp : valida e otimiza mídia
+  Comp_Services ..> Comp_Repo : persiste e consulta
+  Comp_Sharp ..> Comp_Repo : envia binários S3
 }
 
 package "Serviços de Persistência e Infraestrutura Externa" #FEF9E7 {
-  database "MongoDB Database\n(Coleções: viagens, despesas, usuarios, empresas)" as Comp_Mongo #PeachPuff
-  cloud "Garage S3 Object Storage\n(Bucket de Fotos de Comprovantes)" as Comp_GarageS3 #Wheat
-  cloud "Google Identity Platform\n(Google Sign-In OAuth)" as Comp_GoogleAuth #LightGray
-  node "Serviço de E-mail Hermes\n(SMTP Mailer / Verificação)" as Comp_SMTP #LightGray
+  database "MongoDB 8\n(empresas, usuarios, veiculos, viagens,\ndespesas, rotas_metas, jornadas_diarias,\nfechamentos_rdv, pontos_gps, audit_logs)" as Comp_Mongo #PeachPuff
+  cloud "Garage Cloud S3\n(Comprovantes, Perfis, Logos\ne Assinaturas PNG RDV)" as Comp_GarageS3 #Wheat
+  cloud "Google Identity Platform\n(Google Sign-In OAuth 2.0)" as Comp_GoogleAuth #LightGray
+  node "Serviço Hermes Mailer\n(API HTTPS + Webhook Rotação Chave)" as Comp_Hermes #LightGray
+  cloud "OpenStreetMap Tile Server\n(Mapas Rodoviários)" as Comp_OSM #LightGray
 }
 
 ' Interfaces e Protocolos
-interface "REST API / JSON\n(HTTPS / Bearer JWT)" as Inter_REST
-interface "S3 API\n(AWS SDK v3 / SigV4)" as Inter_S3
-interface "Wire Protocol\n(MongoDB Driver TCP)" as Inter_Mongo
+interface "REST API / JSON & Multipart\n(HTTPS / Bearer JWT HS256)" as Inter_REST
+interface "BFF Internal API\n(ClusterIP HTTP / Bearer JWT)" as Inter_BFF
+interface "S3 API\n(MinIO SDK / SigV4 TLS)" as Inter_S3
+interface "Wire Protocol\n(MongoDB Driver TCP 27017)" as Inter_Mongo
 interface "Google OAuth 2.0 API\n(google-auth-library)" as Inter_GoogleAuth
-interface "SMTP / TLS\n(Porta 587 / 465)" as Inter_SMTP
+interface "Hermes HTTPS API & Webhook\n(@ruanlopes1350/hermes-client)" as Inter_Hermes
+interface "Tile Map HTTPS\n(OSM PNG Tiles)" as Inter_OSM
 
 Comp_Dio --( Inter_REST
 Inter_REST -- Comp_Router
 
+Comp_Proxy --( Inter_BFF
+Inter_BFF -- Comp_Router
+
 Comp_Repo --( Inter_Mongo
 Inter_Mongo -- Comp_Mongo
 
-Comp_Sharp --( Inter_S3
+Comp_Repo --( Inter_S3
 Inter_S3 -- Comp_GarageS3
 
 Comp_Services --( Inter_GoogleAuth
+Comp_NextAuth --( Inter_GoogleAuth
 Inter_GoogleAuth -- Comp_GoogleAuth
 
-Comp_Services --( Inter_SMTP
-Inter_SMTP -- Comp_SMTP
+Comp_Services --( Inter_Hermes
+Inter_Hermes -- Comp_Hermes
+Comp_Hermes ..> Comp_Router : webhook rotação chave
+
+Comp_Leaflet --( Inter_OSM
+Inter_OSM -- Comp_OSM
 
 @enduml

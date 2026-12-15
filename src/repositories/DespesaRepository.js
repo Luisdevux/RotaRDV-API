@@ -1,6 +1,10 @@
 // src/repositories/DespesaRepository.js
 
 import Despesa from '../models/Despesa.js';
+import '../models/DespesaAbastecimento.js';
+import '../models/DespesaAlimentacao.js';
+import '../models/DespesaManutencao.js';
+import '../models/DespesaPedagio.js';
 import DespesaFilterBuild from './filters/DespesaFilterBuild.js';
 import { CustomError, HttpStatusCodes, messages } from '../utils/helpers/index.js';
 
@@ -38,6 +42,8 @@ class DespesaRepository {
         const {
             tipo,
             tipo_combustivel,
+            status_auditoria,
+            numero_nota,
             sem_comprovante,
             busca,
             valor_min,
@@ -54,6 +60,8 @@ class DespesaRepository {
             .comViagemId(viagem_id)
             .comTipo(tipo)
             .comTipoCombustivel(tipo_combustivel)
+            .comStatusAuditoria(status_auditoria)
+            .comNumeroNota(numero_nota)
             .comSemComprovante(sem_comprovante)
             .comValorEntre(valor_min, valor_max)
             .comBusca(busca, filtrosOverride._buscaViagemIds)
@@ -90,7 +98,26 @@ class DespesaRepository {
         return resultado;
     }
 
-    // Método utilizado estritamente para o upload de imagens que deve conseguir atualizar o campo para inserir a URL da imagem
+    async buscarMaiorKmAbastecimento(viagemId, dataLimite = null, excludeId = null) {
+        const filtro = {
+            viagem_id: String(viagemId),
+            tipo: 'ABASTECIMENTO',
+            km_atual: { $gt: 0 },
+        };
+        if (excludeId) {
+            filtro._id = { $ne: String(excludeId) };
+        }
+        if (dataLimite instanceof Date && !isNaN(dataLimite.getTime())) {
+            filtro.data = { $lte: dataLimite };
+        }
+        const ultimo = await this.modelDespesa
+            .findOne(filtro)
+            .sort({ data: -1, km_atual: -1 })
+            .select('km_atual')
+            .lean();
+        return ultimo?.km_atual ?? null;
+    }
+
     async atualizar(id, parsedData) {
         const despesa = await this.modelDespesa.findByIdAndUpdate(id, parsedData, { returnDocument: 'after' });
         if (!despesa) {

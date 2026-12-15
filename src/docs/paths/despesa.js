@@ -175,6 +175,23 @@ const despesaPaths = {
                 500: commonResponses[500]()
             }
         },
+        patch: {
+            tags: ["Despesas"],
+            summary: "Edita uma despesa existente (apenas gestores/admins, com registro obrigatório em AuditLog)",
+            security: [{ bearerAuth: [] }],
+            parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" }, description: "UUID da despesa" }],
+            requestBody: {
+                required: true,
+                content: { "application/json": { schema: { $ref: "#/components/schemas/DespesaEdicaoRequest" } } }
+            },
+            responses: {
+                200: commonResponses[200]("#/components/schemas/DespesaRequest"),
+                400: commonResponses[400](),
+                401: commonResponses[401](),
+                403: commonResponses[403](),
+                404: commonResponses[404]()
+            }
+        },
         delete: {
             tags: ["Despesas"],
             summary: "Remove uma despesa lançada incorretamente",
@@ -306,6 +323,23 @@ const despesaPaths = {
                 500: commonResponses[500]()
             }
         },
+        patch: {
+            tags: ["Despesas"],
+            summary: "Edita uma despesa existente (apenas gestores/admins, com registro obrigatório em AuditLog)",
+            security: [{ bearerAuth: [] }],
+            parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" }, description: "UUID da despesa" }],
+            requestBody: {
+                required: true,
+                content: { "application/json": { schema: { $ref: "#/components/schemas/DespesaEdicaoRequest" } } }
+            },
+            responses: {
+                200: commonResponses[200]("#/components/schemas/DespesaRequest"),
+                400: commonResponses[400](),
+                401: commonResponses[401](),
+                403: commonResponses[403](),
+                404: commonResponses[404]()
+            }
+        },
         delete: {
             tags: ["Despesas"],
             summary: "Remove a foto do comprovante da despesa",
@@ -355,6 +389,40 @@ const despesaPaths = {
                 404: commonResponses[404](),
                 498: commonResponses[498](),
                 500: commonResponses[500]()
+            }
+        }
+    },
+    "/despesas/{id}/auditoria": {
+        patch: {
+            tags: ["Despesas"],
+            summary: "Aprova, reprova ou retorna para pendente a auditoria de uma despesa (registra AuditLog)",
+            security: [{ bearerAuth: [] }],
+            parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }],
+            requestBody: {
+                required: true,
+                content: { "application/json": { schema: { $ref: "#/components/schemas/DespesaAuditoriaRequest" } } }
+            },
+            responses: {
+                200: commonResponses[200]("#/components/schemas/DespesaRequest"),
+                400: commonResponses[400](),
+                403: commonResponses[403](),
+                404: commonResponses[404]()
+            }
+        }
+    },
+    "/despesas/auditoria/lote": {
+        patch: {
+            tags: ["Despesas"],
+            summary: "Aprova ou reprova múltiplas despesas em lote com registro em AuditLog",
+            security: [{ bearerAuth: [] }],
+            requestBody: {
+                required: true,
+                content: { "application/json": { schema: { $ref: "#/components/schemas/DespesaAuditoriaLoteRequest" } } }
+            },
+            responses: {
+                200: { description: "Lote auditado com sucesso." },
+                400: commonResponses[400](),
+                403: commonResponses[403]()
             }
         }
     }

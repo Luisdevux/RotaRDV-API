@@ -3,15 +3,18 @@
 import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest';
 import mongoose from 'mongoose';
 import crypto from 'crypto';
-import { cpf as cpfUtil } from 'cpf-cnpj-validator';
+import { cpf as cpfUtil, cnpj as cnpjUtil } from 'cpf-cnpj-validator';
 
 import ViagemService from '../../services/ViagemService.js';
+import Empresa from '../../models/Empresa.js';
 import Usuario from '../../models/Usuario.js';
 import Veiculo from '../../models/Veiculo.js';
 import Viagem from '../../models/Viagem.js';
+import RotaMeta from '../../models/RotaMeta.js';
 import Despesa from '../../models/Despesa.js';
 import DespesaAbastecimento from '../../models/DespesaAbastecimento.js';
 import DespesaAlimentacao from '../../models/DespesaAlimentacao.js';
+import '../../models/DespesaPedagio.js';
 import CustomError from '../../utils/helpers/CustomError.js';
 
 let service;
@@ -478,6 +481,117 @@ describe('Unitário: ViagemService (Regras de Negócio de Viagens)', () => {
             expect(listagem.docs).toHaveLength(1);
             expect(listagem.docs[0].resumo_financeiro.total_geral).toBe(600);
             expect(listagem.docs[0].resumo_financeiro.metricas.media_consumo).toBe(5);
+        });
+    });
+
+    describe('Metas Congeladas, Anti-Spoofing e Acerto / Reembolso da Viagem', () => {
+        it('deve congelar meta_snapshot oficial, impedir motorista de fraudar meta_snapshot na abertura e bloquear alteração de valor_adiantamento no fechamento', async () => {
+            const empresa = await Empresa.create({
+                nome_empresa: 'Trans Meta Freeze',
+                cnpj: cnpjUtil.generate(false),
+                email: `meta_frz_${Date.now()}@teste.com`,
+                status: 'ativo',
+            });
+            const veiculo = await criarVeiculo({
+                empresa_id: empresa._id,
+                configuracao_eixos: '9_EIXOS',
+                quantidade_eixos: 9,
+            });
+            const motorista = await criarUsuario({ empresa_id: empresa._id, veiculo_id: veiculo._id });
+            await RotaMeta.create({
+                empresa_id: empresa._id,
+                origem_cidade: 'Porto Velho',
+                origem_estado: 'RO',
+                unidade_produtora: 'Usina Sinop',
+                destino_cidade: 'Vilhena',
+                destino_estado: 'RO',
+                regime_carga: 'C/C',
+                km_padrao: 1500,
+                metas_por_eixo: [{ codigo_eixo: '9_EIXOS', meta_km_l: 1.85 }],
+                versao_tabela: '2026-Q4',
+                status: 'ativo',
+            });
+
+            // Motorista tenta injetar meta falsa 0.50 -> ignorada; sistema congela meta oficial 1.85!
+            const viagem = await service.criar(
+                {
+                    usuario_id: String(motorista._id),
+                    veiculo_id: String(veiculo._id),
+                    origem: { cidade: 'Porto Velho', estado: 'RO' },
+                    ponto_intermediario: { nome: 'Usina Sinop' },
+                    destino: { cidade: 'Vilhena', estado: 'RO' },
+                    regime_carga: 'C/C',
+                    km_inicial: 100500,
+                    valor_adiantamento: 500,
+                    data_inicio: new Date('2026-11-25T08:00:00Z'),
+                    meta_snapshot: { meta_km_l: 0.50, origem_meta: 'MANUAL' },
+                },
+                { user_id: motorista._id }
+            );
+            expect(viagem.meta_snapshot?.meta_km_l).toBe(1.85);
+            expect(viagem.meta_snapshot?.origem_meta).toBe('ROTA_OFICIAL');
+
+            // Motorista não pode zerar valor_adiantamento ao atualizar/encerrar a viagem
+            await expect(
+                service.atualizar(
+                    viagem._id,
+                    { valor_adiantamento: 0 },
+                    { user_id: motorista._id, body: { valor_adiantamento: 0 } }
+                )
+            ).rejects.toMatchObject({ statusCode: 403, field: 'valor_adiantamento' });
+
+            await Promise.all([Empresa.deleteMany({}), RotaMeta.deleteMany({})]);
+        });
+
+        it('deve calcular acerto/reembolso (REEMBOLSAR_MOTORISTA e DEVOLVER_EMPRESA) ignorando despesas da empresa e reprovadas', async () => {
+            const empresaId = new mongoose.Types.ObjectId();
+            const motorista = await criarUsuario({ empresa_id: empresaId });
+            const veiculo = await criarVeiculo({ empresa_id: empresaId });
+
+            const vReembolso = await criarViagem({
+                empresa_id: empresaId,
+                usuario_id: motorista._id,
+                veiculo_id: veiculo._id,
+                km_inicial: 50000,
+                km_final: 50700,
+                valor_adiantamento: 100,
+                status: 'concluída',
+            });
+
+            await Despesa.create([
+                { _id: crypto.randomUUID(), viagem_id: vReembolso._id, tipo: 'ABASTECIMENTO', valor_total: 2600, litros: 400, valor_litro: 6.5, tipo_combustivel: 'DIESEL_S10', km_atual: 50500, data: new Date(), pago_pelo_motorista: false },
+                { _id: crypto.randomUUID(), viagem_id: vReembolso._id, tipo: 'PEDAGIO', valor_total: 185.5, data: new Date(), pago_pelo_motorista: true, status_auditoria: 'aprovada' },
+                { _id: crypto.randomUUID(), viagem_id: vReembolso._id, tipo: 'ALIMENTACAO', valor_total: 64.5, data: new Date(), pago_pelo_motorista: true, status_auditoria: 'pendente' },
+                { _id: crypto.randomUUID(), viagem_id: vReembolso._id, tipo: 'ALIMENTACAO', valor_total: 90, data: new Date(), pago_pelo_motorista: true, status_auditoria: 'reprovada' },
+            ]);
+
+            const detalhe = await service.listar({ user_id: motorista._id, params: { id: vReembolso._id }, query: {} });
+            expect(detalhe.resumo_financeiro.acerto.total_pago_empresa).toBe(2600);
+            expect(detalhe.resumo_financeiro.acerto.total_pago_motorista).toBe(250);
+            expect(detalhe.resumo_financeiro.acerto.saldo_acerto).toBe(150);
+            expect(detalhe.resumo_financeiro.acerto.situacao).toBe('REEMBOLSAR_MOTORISTA');
+
+            const vDevolver = await criarViagem({
+                empresa_id: empresaId,
+                usuario_id: motorista._id,
+                veiculo_id: veiculo._id,
+                km_inicial: 60000,
+                km_final: 60220,
+                valor_adiantamento: 500,
+                status: 'concluída',
+            });
+            await Despesa.create({
+                _id: crypto.randomUUID(),
+                viagem_id: vDevolver._id,
+                tipo: 'ALIMENTACAO',
+                valor_total: 120,
+                data: new Date(),
+                pago_pelo_motorista: true,
+            });
+
+            const detDevolver = await service.listar({ user_id: motorista._id, params: { id: vDevolver._id }, query: {} });
+            expect(detDevolver.resumo_financeiro.acerto.saldo_acerto).toBe(-380);
+            expect(detDevolver.resumo_financeiro.acerto.situacao).toBe('DEVOLVER_EMPRESA');
         });
     });
 });

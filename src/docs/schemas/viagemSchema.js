@@ -44,16 +44,51 @@ const viagemSchemas = {
             origem: {
                 type: "object",
                 properties: {
-                    cidade: { type: "string", example: "São Paulo" },
-                    estado: { type: "string", example: "SP" }
+                    local_nome: { type: "string", example: "Base Porto Velho" },
+                    cidade: { type: "string", example: "Porto Velho" },
+                    estado: { type: "string", example: "RO" }
+                }
+            },
+            ponto_intermediario: {
+                type: "object",
+                nullable: true,
+                properties: {
+                    nome: { type: "string", example: "Terminal de Carga" },
+                    cidade: { type: "string" },
+                    estado: { type: "string" }
                 }
             },
             destino: {
                 type: "object",
                 properties: {
-                    cidade: { type: "string", example: "Rio de Janeiro" },
-                    estado: { type: "string", example: "RJ" }
+                    local_nome: { type: "string", example: "M1 Posto" },
+                    cidade: { type: "string", example: "Vilhena" },
+                    estado: { type: "string", example: "RO" }
                 }
+            },
+            regime_carga: { type: "string", enum: ["", "C/C", "V/C", "V/V", "CITY", "OUTRO"], example: "C/C" },
+            capacidade_utilizada: { type: "number", nullable: true, example: 63000 },
+            unidade_carga: { type: "string", enum: ["", "L", "M3", "KG", "TON"], example: "L" },
+            valor_adiantamento: { type: "number", example: 500, description: "Adiantamento opcional entregue ao motorista para despesas de viagem" },
+            rota_meta_id: { type: "string", nullable: true },
+            meta_snapshot: {
+                type: "object",
+                nullable: true,
+                description: "Meta congelada automaticamente no servidor no momento da abertura/fechamento",
+                properties: {
+                    meta_km_l: { type: "number", example: 1.85 },
+                    km_padrao: { type: "number", nullable: true, example: 1500 },
+                    litros_meta: { type: "number", nullable: true, example: 810.81 },
+                    origem_meta: { type: "string", enum: ["ROTA_OFICIAL", "REGRA_GERAL", "MANUAL"] },
+                    versao_tabela: { type: "string", example: "2026-Q4" },
+                    codigo_eixo: { type: "string", example: "9_EIXOS" },
+                    regime_carga: { type: "string", example: "C/C" }
+                }
+            },
+            trechos: {
+                type: "array",
+                description: "Múltiplos trechos/fretes realizados dentro do ciclo",
+                items: { type: "object" }
             },
             data_inicio: { type: "string", format: "date-time", example: "2025-01-16T08:00:00.000Z" },
             data_fim: { type: "string", format: "date-time", example: "2025-01-17T18:00:00.000Z" },
@@ -82,6 +117,17 @@ const viagemSchemas = {
                             total_litros: { type: "number", example: 100, description: "Volume de combustível do motor (sem Arla 32)" },
                             total_litros_arla: { type: "number", example: 20, description: "Volume de Arla 32 contabilizado separadamente" },
                             media_consumo: { type: "number", example: 5.0, description: "Consumo médio em km/l (apenas combustível)" }
+                        }
+                    },
+                    acerto: {
+                        type: "object",
+                        description: "Resumo de acerto e reembolso simples da viagem (exclui despesas pagas pela empresa e reprovadas)",
+                        properties: {
+                            valor_adiantamento: { type: "number", example: 100 },
+                            total_pago_empresa: { type: "number", example: 2600 },
+                            total_pago_motorista: { type: "number", example: 250 },
+                            saldo_acerto: { type: "number", example: 150 },
+                            situacao: { type: "string", enum: ["REEMBOLSAR_MOTORISTA", "DEVOLVER_EMPRESA", "QUITADO"], example: "REEMBOLSAR_MOTORISTA" }
                         }
                     }
                 }
@@ -116,7 +162,12 @@ const viagemSchemas = {
             },
             data_inicio: { type: "string", format: "date-time", example: "2025-01-16T08:00:00.000Z" },
             km_inicial: { type: "number", example: 10000 },
-            descricao: { type: "string", example: "Carga de eletrônicos" },
+            valor_adiantamento: { type: "number", default: 0, example: 250 },
+            regime_carga: { type: "string", enum: ["", "C/C", "V/C", "V/V", "CITY", "OUTRO"] },
+            capacidade_utilizada: { type: "number", nullable: true },
+            unidade_carga: { type: "string", enum: ["", "L", "M3", "KG", "TON"] },
+            rota_meta_id: { type: "string", nullable: true },
+            descricao: { type: "string", example: "Carga de combustíveis" },
             status: { type: "string", enum: ["em_andamento", "concluída", "cancelada"], default: "em_andamento" }
         }
     },

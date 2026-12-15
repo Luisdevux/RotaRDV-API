@@ -123,6 +123,33 @@ const errorHandler = (err, req, res, next) => {
         );
     }
 
+    // Tratamento para payload acima do limite configurado (HTTP 413 Payload Too Large)
+    if (err.type === 'entity.too.large' || err.status === 413 || err.statusCode === 413) {
+        logger.warn('Payload acima do limite permitido', {
+            message: err.message,
+            limit: err.limit,
+            length: err.length,
+            path: req.path,
+            requestId,
+        });
+        const detalhes = err.details?.length
+            ? err.details
+            : [{
+                path: 'body',
+                max_bytes: err.limit ?? null,
+                received_bytes: err.length ?? null,
+                message: err.customMessage || 'O tamanho do lote excede o limite máximo permitido. Divida o envio em lotes menores.',
+            }];
+        return CommonResponse.error(
+            res,
+            413,
+            'payloadTooLarge',
+            'body',
+            detalhes,
+            err.customMessage || 'Payload excede o limite máximo permitido por requisição. Fatie o lote e tente novamente.'
+        );
+    }
+
     // Tratamento para erros de parsing JSON
     if (err.name === 'SyntaxError' || err.type === 'entity.parse.failed' || err.message?.includes('Unexpected token') || err.message?.includes('is not valid JSON')) {
         logger.warn('Erro de parsing JSON', { message: err.message, path: req.path, requestId });

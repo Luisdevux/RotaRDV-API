@@ -260,6 +260,20 @@ class EmpresaController {
         );
     }
 
+    async obterConfiguracoes(req, res) {
+        const { id } = req.params;
+        EmpresaIdSchema.parse(id);
+
+        const data = await this.service.obterConfiguracoes(id, req);
+
+        return CommonResponse.success(
+            res,
+            data,
+            HttpStatusCodes.OK.code,
+            'Configurações da empresa obtidas com sucesso.'
+        );
+    }
+
     async fotoUpload(req, res) {
         const { id } = req.params;
         EmpresaIdSchema.parse(id);

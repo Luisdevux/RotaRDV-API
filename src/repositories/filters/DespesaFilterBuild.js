@@ -1,10 +1,6 @@
 // src/repositories/filters/DespesaFilterBuild.js
 
-import { DateHelper } from '../../utils/helpers/index.js';
-
-function escapeRegex(value) {
-    return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
+import { DateHelper, escapeRegex } from '../../utils/helpers/index.js';
 
 class DespesaFilterBuild {
     constructor() {
@@ -35,6 +31,23 @@ class DespesaFilterBuild {
     comTipoCombustivel(tipoCombustivel) {
         if (tipoCombustivel) {
             this.filtros.tipo_combustivel = tipoCombustivel;
+        }
+        return this;
+    }
+
+    comStatusAuditoria(statusAuditoria) {
+        if (statusAuditoria) {
+            this.filtros.status_auditoria = statusAuditoria;
+        }
+        return this;
+    }
+
+    comNumeroNota(numeroNota) {
+        if (numeroNota && String(numeroNota).trim()) {
+            this.filtros.numero_nota = {
+                $regex: escapeRegex(String(numeroNota).trim()),
+                $options: 'i',
+            };
         }
         return this;
     }
@@ -70,6 +83,9 @@ class DespesaFilterBuild {
             const regex = { $regex: escapeRegex(busca.trim()), $options: 'i' };
             const orClause = [
                 { local: regex },
+                { numero_nota: regex },
+                { chave_nfe: regex },
+                { cnpj_fornecedor: regex },
                 { descricao: regex },
                 { oficina_nome: regex },
                 { praca_nome: regex },

@@ -8,15 +8,29 @@ import DateHelper from '../../helpers/DateHelper.js';
  */
 class DespesaDomainValidator {
     /**
-     * Valida as regras de negócio de uma despesa contra sua viagem de vínculo.
+     * Valida as regras de negócio de uma despesa contra sua viagem de vínculo e políticas da empresa.
      * @param {Object} despesa - Objeto contendo os dados da despesa
      * @param {Object} [viagem] - Documento da viagem vinculada (opcional ou obrigatório para checagem contextual)
+     * @param {Object} [opcoes] - Políticas parametrizadas da empresa e contexto adicional
+     * @param {number} [opcoes.toleranciaBombaReais=0.10] - Tolerância configurável para arredondamento de bomba
+     * @param {boolean} [opcoes.exigirNumeroNota=false] - Exige nº da nota fiscal em abastecimentos
+     * @param {boolean} [opcoes.exigirComprovante=false] - Exige foto/comprovante em abastecimentos
+     * @param {number|null} [opcoes.ultimoKmAbastecimento=null] - Maior KM anterior registrado para monotonicidade
      * @returns {{ valido: boolean, motivo?: string, campo?: string }}
      */
-    static validar(despesa, viagem = null) {
+    static validar(despesa, viagem = null, opcoes = {}) {
         if (!despesa) {
             return { valido: false, motivo: 'Os dados da despesa não foram fornecidos.', campo: 'geral' };
         }
+
+        const toleranciaBomba = opcoes.toleranciaBombaReais !== undefined && opcoes.toleranciaBombaReais !== null
+            ? Number(opcoes.toleranciaBombaReais)
+            : 0.10;
+        const exigirNumeroNota = Boolean(opcoes.exigirNumeroNota);
+        const exigirComprovante = Boolean(opcoes.exigirComprovante);
+        const ultimoKmAbastecimento = opcoes.ultimoKmAbastecimento !== undefined && opcoes.ultimoKmAbastecimento !== null
+            ? Number(opcoes.ultimoKmAbastecimento)
+            : null;
 
         // 1. Tipo de despesa permitido
         const tiposValidos = ['ABASTECIMENTO', 'ALIMENTACAO', 'MANUTENCAO', 'PEDAGIO', 'OUTROS'];
@@ -210,13 +224,49 @@ class DespesaDomainValidator {
                     };
                 }
 
-                // Consistência de cálculo entre volume e valor monetário (tolerância de R$ 0.10)
-                const valorCalculado = litros * valorLitro;
-                const diferenca = Math.abs(valorTotal - valorCalculado);
-                if (diferenca > 0.10) {
+                // Se a viagem já possuir KM final concluído, o abastecimento não pode ultrapassá-lo
+                if (viagem.km_final !== null && viagem.km_final !== undefined && kmAtual > Number(viagem.km_final)) {
                     return {
                         valido: false,
-                        motivo: `O valor total informado (R$ ${valorTotal.toFixed(2)}) diverge da multiplicação de litros por preço unitário (R$ ${valorCalculado.toFixed(2)}).`,
+                        motivo: `O KM de abastecimento (${kmAtual}) não pode ser maior que o KM final da viagem (${viagem.km_final}).`,
+                        campo: 'km_atual'
+                    };
+                }
+
+                // Monotonicidade em relação ao abastecimento cronologicamente anterior na mesma viagem
+                if (ultimoKmAbastecimento !== null && !isNaN(ultimoKmAbastecimento) && kmAtual < ultimoKmAbastecimento) {
+                    return {
+                        valido: false,
+                        motivo: `O KM de abastecimento (${kmAtual}) não pode ser menor que o último abastecimento registrado na viagem (${ultimoKmAbastecimento}).`,
+                        campo: 'km_atual'
+                    };
+                }
+
+                // Política configurável da empresa: exigência de número de nota fiscal
+                if (exigirNumeroNota && (!despesa.numero_nota || !String(despesa.numero_nota).trim())) {
+                    return {
+                        valido: false,
+                        motivo: 'O número da nota fiscal/cupom é obrigatório conforme a política da empresa.',
+                        campo: 'numero_nota'
+                    };
+                }
+
+                // Política configurável da empresa: exigência de comprovante anexado
+                if (exigirComprovante && (!despesa.foto_anexo || !String(despesa.foto_anexo).trim())) {
+                    return {
+                        valido: false,
+                        motivo: 'O comprovante fiscal é obrigatório para abastecimentos conforme a política da empresa.',
+                        campo: 'foto_anexo'
+                    };
+                }
+
+                // Consistência de cálculo entre volume e valor monetário (tolerância parametrizável pela empresa)
+                const valorCalculado = litros * valorLitro;
+                const diferenca = Math.abs(valorTotal - valorCalculado);
+                if (diferenca > toleranciaBomba) {
+                    return {
+                        valido: false,
+                        motivo: `O valor total informado (R$ ${valorTotal.toFixed(2)}) não confere com a multiplicação de litros por preço unitário (R$ ${valorCalculado.toFixed(2)}).`,
                         campo: 'valor_total'
                     };
                 }

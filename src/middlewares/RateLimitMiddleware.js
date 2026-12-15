@@ -38,7 +38,7 @@ export const authRateLimit = rateLimit({
             'Muitas requisições. Tente novamente em 15 minutos.'
         );
     },
-    skip: (req) => {
+    skip: () => {
         return false;
     }
 });

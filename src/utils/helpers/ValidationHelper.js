@@ -1,6 +1,6 @@
 // src/utils/helpers/ValidationHelper.js
 
-import { cpf as cpfValidator, cnpj as cnpjValidator } from 'cpf-cnpj-validator';
+import { cpf as cpfValidator } from 'cpf-cnpj-validator';
 import CustomError from './CustomError.js';
 import HttpStatusCodes from './HttpStatusCodes.js';
 
@@ -175,6 +175,28 @@ class ValidationHelper {
     }
 
     /**
+     * Valida unicidade do número de frota dentro da mesma empresa
+     */
+    static async validateNumeroFrota(repository, numeroFrota, empresaId = null, excludeId = null) {
+        if (!numeroFrota || !String(numeroFrota).trim()) return;
+        const frotaNorm = String(numeroFrota).trim();
+        const filtro = { numero_frota: frotaNorm };
+        if (empresaId) {
+            filtro.empresa_id = empresaId;
+        }
+        const existente = await repository.modelVeiculo.findOne(filtro).lean();
+        if (existente && String(existente._id) !== String(excludeId)) {
+            throw new CustomError({
+                statusCode: HttpStatusCodes.CONFLICT.code,
+                errorType: 'validationError',
+                field: 'numero_frota',
+                details: [{ path: 'numero_frota', message: `O número de frota '${frotaNorm}' já está cadastrado nesta empresa.` }],
+                customMessage: `O número de frota '${frotaNorm}' já está cadastrado nesta empresa.`,
+            });
+        }
+    }
+
+    /**
      * Garante a existência de uma entidade / documento no banco, lançando 404 se nulo
      */
     static ensureExists(document, resourceName = 'Recurso') {
@@ -201,11 +223,16 @@ class ValidationHelper {
         const isMatriz = String(usuarioLogado?.empresa_id) === String(targetEmpresaId);
         if (isMatriz) return;
 
-        // Se for admin, verifica se a empresa alvo possui admin_id igual ao _id do admin
+        // Se for admin, verifica se a empresa alvo possui admin_id igual ao _id do admin OU matriz_id igual à empresa do admin
         if (usuarioLogado?.role === 'admin') {
             const empresa = await empresaRepository.buscarPorID(targetEmpresaId);
             const isAdminDestaFilial = String(empresa?.admin_id?._id || empresa?.admin_id) === String(usuarioLogado?._id);
-            if (isAdminDestaFilial) return;
+            const isFilialDaMinhaMatriz = Boolean(
+                usuarioLogado?.empresa_id &&
+                empresa?.matriz_id &&
+                String(empresa.matriz_id?._id || empresa.matriz_id) === String(usuarioLogado.empresa_id)
+            );
+            if (isAdminDestaFilial || isFilialDaMinhaMatriz) return;
         }
 
         throw new CustomError({
@@ -216,6 +243,58 @@ class ValidationHelper {
             customMessage: 'Você não tem permissão para acessar os dados desta unidade/empresa.'
         });
     }
+
+    /**
+     * Resolve o array de IDs de empresas acessíveis para listagens com suporte uniforme a `incluir_filiais`.
+     * Retorna `null` apenas quando superAdmin consulta em modo global (sem `empresa_id`).
+     */
+    static async resolverEmpresasEscopo(empresaRepository, usuarioLogado, { empresa_id = null, incluir_filiais = false } = {}) {
+        const isSuperAdmin = usuarioLogado?.role === 'superAdmin';
+        const isAdmin = usuarioLogado?.role === 'admin';
+        const incluir = incluir_filiais === true || incluir_filiais === 'true' || incluir_filiais === '1';
+
+        if (isSuperAdmin) {
+            if (!empresa_id) return null;
+            if (incluir) {
+                const filiais = await empresaRepository.modelEmpresa
+                    .find({ matriz_id: empresa_id })
+                    .select('_id')
+                    .lean();
+                return [String(empresa_id), ...filiais.map((f) => String(f._id))];
+            }
+            return [String(empresa_id)];
+        }
+
+        if (isAdmin) {
+            if (incluir) {
+                if (empresa_id) {
+                    await ValidationHelper.validarAcessoEmpresaAdmin(empresaRepository, usuarioLogado, empresa_id);
+                    const filiais = await empresaRepository.modelEmpresa
+                        .find({ matriz_id: empresa_id })
+                        .select('_id')
+                        .lean();
+                    return [String(empresa_id), ...filiais.map((f) => String(f._id))];
+                }
+                const orConds = [{ admin_id: usuarioLogado._id }];
+                if (usuarioLogado.empresa_id) {
+                    orConds.push({ _id: usuarioLogado.empresa_id }, { matriz_id: usuarioLogado.empresa_id });
+                }
+                const grupo = await empresaRepository.modelEmpresa.find({ $or: orConds }).select('_id').lean();
+                return grupo.map((e) => String(e._id));
+            }
+            if (empresa_id) {
+                await ValidationHelper.validarAcessoEmpresaAdmin(empresaRepository, usuarioLogado, empresa_id);
+                return [String(empresa_id)];
+            }
+            return usuarioLogado?.empresa_id ? [String(usuarioLogado.empresa_id)] : [];
+        }
+
+        return usuarioLogado?.empresa_id ? [String(usuarioLogado.empresa_id)] : [];
+    }
+}
+
+export function escapeRegex(value) {
+    return String(value ?? '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
 export default ValidationHelper;

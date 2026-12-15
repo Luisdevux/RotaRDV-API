@@ -1,6 +1,31 @@
 classDiagram
     direction TB
 
+    %% Middlewares
+    class AuthMiddleware {
+        +autenticar(req, res, next)
+        +verificarPermissao(rolesPermitidas)
+    }
+
+    class RateLimitMiddleware {
+        +limiterGlobal(req, res, next)
+        +limiterAuth(req, res, next)
+    }
+
+    class LogRoutesMiddleware {
+        +registrarLog(req, res, next)
+    }
+
+    class SyncPayloadLimitMiddleware {
+        +getSyncPushMaxBytes() Number
+        +syncPayloadLimitMiddleware(req, res, next)
+    }
+
+    class NoSqlSanitizeMiddleware {
+        +noSqlSanitizeMiddleware(req, res, next)
+    }
+
+    %% Controllers
     class AuthController {
         -AuthService service
         +login(req, res)
@@ -8,6 +33,35 @@ classDiagram
         +registro(req, res)
         +confirmarEmail(req, res)
         +refreshToken(req, res)
+    }
+
+    class UsuarioController {
+        -UsuarioService service
+        +listar(req, res)
+        +criar(req, res)
+        +atualizar(req, res)
+        +atualizarStatus(req, res)
+        +deletar(req, res)
+    }
+
+    class EmpresaController {
+        -EmpresaService service
+        +criar(req, res)
+        +cadastrarFilial(req, res)
+        +listar(req, res)
+        +atualizar(req, res)
+        +obterConfiguracoes(req, res)
+        +obterDashboard(req, res)
+        +cadastrarMotorista(req, res)
+    }
+
+    class VeiculoController {
+        -VeiculoService service
+        +criar(req, res)
+        +listar(req, res)
+        +buscarPorID(req, res)
+        +atualizar(req, res)
+        +deletar(req, res)
     }
 
     class ViagemController {
@@ -22,6 +76,10 @@ classDiagram
         -DespesaService service
         +criar(req, res)
         +listar(req, res)
+        +atualizar(req, res)
+        +auditar(req, res)
+        +auditarLote(req, res)
+        +deletar(req, res)
         +fotoUpload(req, res)
         +fotoDelete(req, res)
     }
@@ -32,19 +90,91 @@ classDiagram
         +pull(req, res)
     }
 
-    class EmpresaController {
-        -EmpresaService service
-        +criar(req, res)
-        +listar(req, res)
-        +atualizar(req, res)
-        +cadastrarMotorista(req, res)
+    class AnalyticsController {
+        -AnalyticsService service
+        -MediaMetaService mediaMetaService
+        +dashboard(req, res)
+        +saas(req, res)
+        +mediaRanking(req, res)
+        +mediaMensal(req, res)
     }
 
+    class RelatorioController {
+        -RelatorioEnvelopeService service
+        +gerarEnvelope(req, res)
+    }
+
+    class RotaMetaController {
+        -RotaMetaService service
+        +listar(req, res)
+        +buscarPorID(req, res)
+        +criar(req, res)
+        +atualizar(req, res)
+        +deletar(req, res)
+        +importar(req, res)
+        +listarPresets(req, res)
+        +importarPreset(req, res)
+    }
+
+    class JornadaController {
+        -JornadaService service
+        +listar(req, res)
+        +salvar(req, res)
+        +atualizar(req, res)
+        +deletar(req, res)
+    }
+
+    class FechamentoRdvController {
+        -FechamentoRdvService service
+        +listar(req, res)
+        +obterCiclo(req, res)
+        +assinarMotorista(req, res)
+        +assinarEmpresa(req, res)
+        +retificar(req, res)
+        +verificarIntegridade(req, res)
+    }
+
+    class AuditController {
+        -AuditService service
+        +listar(req, res)
+    }
+
+    class RotaAuditoriaController {
+        -RotaAuditoriaService service
+        +registrarPontos(req, res)
+        +obterAuditoria(req, res)
+    }
+
+    %% Services
     class AuthService {
         -UsuarioRepository usuarioRepo
         +login(email, senha)
         +loginGoogle(idToken)
         +refreshToken(token)
+    }
+
+    class UsuarioService {
+        -UsuarioRepository repository
+        +listar(req)
+        +criar(dados, req)
+        +atualizar(id, dados, req)
+    }
+
+    class EmpresaService {
+        -EmpresaRepository repository
+        +criar(dados, req)
+        +cadastrarFilial(dados, req)
+        +obterConfiguracoes(id, req)
+        +obterDashboard(id, req)
+        +cadastrarMotorista(empresaId, dados, req)
+    }
+
+    class VeiculoService {
+        -VeiculoRepository repository
+        +criar(dados, req)
+        +listar(req)
+        +atualizar(id, dados, req)
+        +deletar(id, req)
     }
 
     class ViagemService {
@@ -60,14 +190,17 @@ classDiagram
         -DespesaRepository repository
         -UploadService uploadService
         +criar(dados, req)
+        +atualizar(id, dados, req)
+        +auditar(id, dados, req)
+        +auditarLote(dados, req)
         +listar(req)
         +fotoUpload(id, file, req)
         +fotoDelete(id, req)
     }
 
     class SyncService {
-        +pushSync(usuarioRef, viagens, despesas)
-        +pullSync(usuarioRef, updatedAfter)
+        +pushSync(usuarioRef, viagens, despesas, jornadas, pontosGps)
+        +pullSync(usuarioRef, updatedAfter, options)
     }
 
     class UploadService {
@@ -77,13 +210,69 @@ classDiagram
         +deleteImagemComRetry(url)
     }
 
-    class EmpresaService {
-        -EmpresaRepository repository
-        +criar(dados, req)
-        +listar(req)
-        +cadastrarMotorista(empresaId, dados, req)
+    class AnalyticsService {
+        +obterDashboardAnalitico(req)
+        +obterVisaoSaas(req)
     }
 
+    class MediaMetaService {
+        +extrairCodigoEixo(veiculo)$
+        +calcularPerformance(params)$
+        +resolverMetaParaViagem(params)$
+        +obterMediaRanking(req)
+        +obterMediaMensalMotorista(req)
+    }
+
+    class RotaMetaService {
+        -RotaMetaRepository repository
+        +listar(req)
+        +buscarPorID(id, req)
+        +criar(dados, req)
+        +atualizar(id, dados, req)
+        +deletar(id, req)
+        +importarEmLote(dados, req)
+        +listarPresets()
+        +importarPreset(req)
+    }
+
+    class JornadaService {
+        +listar(req)
+        +salvarOuAtualizar(dados, req)
+        +atualizarPorId(id, dados, req)
+        +deletar(id, req)
+    }
+
+    class JornadaComplianceService {
+        +avaliarCiclo(jornadas, configEmpresa)$
+    }
+
+    class FechamentoRdvService {
+        -UploadRepository uploadRepository
+        +listar(req)
+        +obterCicloCompleto(req)
+        +assinarMotorista(dados, req)
+        +assinarEmpresa(id, dados, req)
+        +retificar(id, dados, req)
+        +verificarIntegridade(id, req)
+    }
+
+    class RelatorioEnvelopeService {
+        +gerarEnvelope(req)
+    }
+
+    class AuditService {
+        +registrar(params)$
+        +listar(req)
+    }
+
+    class RotaAuditoriaService {
+        +calcularDistanciaHaversineKm(lat1, lon1, lat2, lon2)$
+        +analisarTrilhaGps(params)$
+        +registrarPontosLote(viagemId, pontos, req)
+        +obterAuditoriaRota(viagemId, req)
+    }
+
+    %% Repositories
     class ViagemRepository {
         +buscarViagemAtivaDoMotorista(usuarioId)
         +buscarUltimaKmDoVeiculo(veiculoId)
@@ -104,6 +293,18 @@ classDiagram
         +contarVeiculos(empresaId)
     }
 
+    class VeiculoRepository {
+        +buscarPorPlaca(placa)
+    }
+
+    class RotaMetaRepository {
+        +listar(filtros, opcoes)
+        +listarAtivasPorEmpresa(empresaIds)
+        +criar(dados)
+        +atualizar(id, dados)
+        +deletar(id)
+    }
+
     class UploadRepository {
         -Client garageClient
         +uploadFile(buffer, fileName, contentType)
@@ -111,16 +312,84 @@ classDiagram
         +deleteFile(fileName)
     }
 
-    %% Injeções e Chamadas
+    %% Helpers e Validadores de Dominio
+    class ChaveNfeHelper {
+        +sanitizarChaveNfe(valor)$
+        +isValidChaveNfe(valor)$
+        +parseChaveNfe(valor)$
+    }
+
+    class EmpresaConfigHelper {
+        +getDefaultEmpresaConfiguracoes()$
+        +mergeDeepConfig(base, override)$
+        +resolverConfiguracoesEmpresa(empresaOrId, model)$
+        +calcularCicloReferencia(data, diaInicio)$
+        +obterIntervaloCiclo(ciclo, diaInicio)$
+    }
+
+    class ValidationHelper {
+        +ensureExists(resource, name)$
+        +validateCnpj(repo, cnpj, id)$
+        +resolverEmpresasEscopo(repo, user, opts)$
+    }
+
+    class ViagemDomainValidator {
+        +validar(viagem, ultimaKm)$
+    }
+
+    class DespesaDomainValidator {
+        +validar(despesa, viagem, opcoes)$
+    }
+
+    %% Injeções e Dependências
+    SyncPayloadLimitMiddleware ..> SyncController : limita_100KiB_413
+    SyncPayloadLimitMiddleware ..> RotaAuditoriaController : limita_100KiB_413
+    NoSqlSanitizeMiddleware ..> AuthMiddleware : sanitiza_OWASP_A03
+
     AuthController --> AuthService
+    UsuarioController --> UsuarioService
+    EmpresaController --> EmpresaService
+    VeiculoController --> VeiculoService
     ViagemController --> ViagemService
     DespesaController --> DespesaService
     SyncController --> SyncService
-    EmpresaController --> EmpresaService
+    AnalyticsController --> AnalyticsService
+    AnalyticsController --> MediaMetaService
+    RelatorioController --> RelatorioEnvelopeService
+    RotaMetaController --> RotaMetaService
+    JornadaController --> JornadaService
+    FechamentoRdvController --> FechamentoRdvService
+    AuditController --> AuditService
+    RotaAuditoriaController --> RotaAuditoriaService
 
     AuthService --> UsuarioRepository
+    UsuarioService --> UsuarioRepository
+    EmpresaService --> EmpresaRepository
+    VeiculoService --> VeiculoRepository
     ViagemService --> ViagemRepository
+    ViagemService ..> MediaMetaService : resolve_meta
+    ViagemService ..> ViagemDomainValidator : valida
     DespesaService --> DespesaRepository
     DespesaService --> UploadService
-    EmpresaService --> EmpresaRepository
+    DespesaService ..> ChaveNfeHelper : valida_nfe
+    DespesaService ..> DespesaDomainValidator : valida
+    DespesaService ..> AuditService : audita
     UploadService --> UploadRepository
+    RotaMetaService --> RotaMetaRepository
+    RotaMetaService ..> AuditService : audita
+    JornadaService ..> JornadaComplianceService : avalia_clt
+    JornadaService ..> EmpresaConfigHelper : ciclo_config
+    FechamentoRdvService --> UploadRepository
+    FechamentoRdvService ..> JornadaComplianceService : avalia_clt
+    FechamentoRdvService ..> AuditService : audita
+    RelatorioEnvelopeService ..> EmpresaConfigHelper : ciclo_config
+    RotaAuditoriaService --> ViagemRepository
+    RotaAuditoriaService ..> EmpresaConfigHelper : config_gps
+    SyncService ..> MediaMetaService : resolve_meta
+    SyncService ..> ChaveNfeHelper : valida_nfe
+    SyncService ..> EmpresaConfigHelper : config
+    SyncService ..> ViagemDomainValidator : valida
+    SyncService ..> DespesaDomainValidator : valida
+    EmpresaService ..> EmpresaConfigHelper : heranca_matriz
+    EmpresaService ..> AuditService : audita
+    EmpresaService ..> ValidationHelper : valida

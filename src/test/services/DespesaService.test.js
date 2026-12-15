@@ -3,12 +3,16 @@
 import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest';
 import mongoose from 'mongoose';
 import crypto from 'crypto';
-import { cpf as cpfUtil } from 'cpf-cnpj-validator';
+import { cpf as cpfUtil, cnpj as cnpjUtil } from 'cpf-cnpj-validator';
 
 import DespesaService from '../../services/DespesaService.js';
+import AuditService from '../../services/AuditService.js';
+import Empresa from '../../models/Empresa.js';
 import Usuario from '../../models/Usuario.js';
+import Veiculo from '../../models/Veiculo.js';
 import Viagem from '../../models/Viagem.js';
 import Despesa from '../../models/Despesa.js';
+import AuditLog from '../../models/AuditLog.js';
 import DespesaAbastecimento from '../../models/DespesaAbastecimento.js';
 import DespesaAlimentacao from '../../models/DespesaAlimentacao.js';
 import CustomError from '../../utils/helpers/CustomError.js';
@@ -288,6 +292,131 @@ describe('Unitário: DespesaService (Regras de Negócio de Despesas)', () => {
             await expect(
                 service.deletar(despesaEmpresaA._id, { user_id: adminEmpresaB._id })
             ).rejects.toMatchObject({ statusCode: 403 });
+        });
+    });
+
+    describe('Evolução — Nº Nota, Monotonicidade, Auditoria, Edição Auditada e Anti-Spoofing', () => {
+        it('deve validar numero_nota configurável, monotonicidade de KM, atualizar ultimo_local_abastecimento e impedir spoofing de status_auditoria', async () => {
+            const empresa = await Empresa.create({
+                nome_empresa: 'Trans Combustivel',
+                cnpj: cnpjUtil.generate(false),
+                email: `emp_desp_${Date.now()}@teste.com`,
+                status: 'ativo',
+                configuracoes: {
+                    combustivel: { exigir_numero_nota_abastecimento: true, tolerancia_bomba_reais: 0.10 },
+                },
+            });
+            const veiculo = await Veiculo.create({
+                placa: `DSP${contador % 10}A${(contador + 2) % 100}`.padEnd(7, '1'),
+                modelo: 'Volvo FH',
+                combustivel_preferencial: 'DIESEL_S10',
+                capacidade_tanque: 900,
+                km_atual: 306737,
+                empresa_id: empresa._id,
+                status: 'ativo',
+            });
+            const motorista = await criarUsuario({ empresa_id: empresa._id, veiculo_id: veiculo._id });
+            const viagem = await criarViagem({
+                usuario_id: motorista._id,
+                veiculo_id: veiculo._id,
+                empresa_id: empresa._id,
+                km_inicial: 306737,
+                data_inicio: new Date('2026-02-01T08:00:00Z'),
+            });
+
+            // Rejeita sem numero_nota
+            await expect(
+                service.criar({
+                    viagem_id: viagem._id,
+                    tipo: 'ABASTECIMENTO',
+                    litros: 511,
+                    valor_litro: 6.53,
+                    valor_total: 3336.83,
+                    tipo_combustivel: 'DIESEL_S10',
+                    km_atual: 307958,
+                    data: new Date('2026-02-02T10:00:00Z'),
+                    local: 'VHA',
+                }, { user_id: motorista._id })
+            ).rejects.toMatchObject({ statusCode: 400, field: 'numero_nota' });
+
+            // Aceita com numero_nota e ignora tentativa de spoofing status_auditoria='aprovada'
+            const d1 = await service.criar({
+                viagem_id: viagem._id,
+                tipo: 'ABASTECIMENTO',
+                numero_nota: '824693',
+                litros: 511,
+                valor_litro: 6.53,
+                valor_total: 3336.83,
+                tipo_combustivel: 'DIESEL_S10',
+                km_atual: 307958,
+                data: new Date('2026-02-02T10:00:00Z'),
+                local: 'VHA',
+                status_auditoria: 'aprovada',
+            }, { user_id: motorista._id });
+
+            expect(d1.numero_nota).toBe('824693');
+            expect(d1.status_auditoria).toBe('pendente');
+            const veicDb = await Veiculo.findById(veiculo._id).lean();
+            expect(veicDb.ultimo_local_abastecimento).toBe('VHA');
+
+            // Monotonicidade de KM no abastecimento seguinte
+            await expect(
+                service.criar({
+                    viagem_id: viagem._id,
+                    tipo: 'ABASTECIMENTO',
+                    numero_nota: '670265',
+                    litros: 449.22,
+                    valor_litro: 6.33,
+                    valor_total: 2843.56,
+                    tipo_combustivel: 'DIESEL_S10',
+                    km_atual: 307500,
+                    data: new Date('2026-02-11T10:00:00Z'),
+                    local: 'C. do Jamari',
+                }, { user_id: motorista._id })
+            ).rejects.toMatchObject({ statusCode: 400, field: 'km_atual' });
+
+            await Promise.all([Empresa.deleteMany({}), Veiculo.deleteMany({}), AuditLog.deleteMany({})]);
+        });
+
+        it('deve permitir edição auditada, aprovação/reprovação individual e em lote para gestor, bloqueando motorista', async () => {
+            const empresaId = new mongoose.Types.ObjectId();
+            const gestor = await criarUsuario({ role: 'gestor', empresa_id: empresaId });
+            const motorista = await criarUsuario({ role: 'motorista', empresa_id: empresaId });
+            const viagem = await criarViagem({ usuario_id: motorista._id, empresa_id: empresaId });
+            const despesa = await criarDespesa('ALIMENTACAO', { viagem_id: viagem._id, valor_total: 45 });
+
+            await expect(service.atualizar(despesa._id, { valor_total: 50 }, { user_id: motorista._id }))
+                .rejects.toMatchObject({ statusCode: 403 });
+            await expect(service.auditar(despesa._id, { status_auditoria: 'aprovada' }, { user_id: motorista._id }))
+                .rejects.toMatchObject({ statusCode: 403 });
+
+            const editada = await service.atualizar(despesa._id, {
+                valor_total: 48.5,
+                numero_nota: 'NF-991',
+                motivo_edicao: 'Ajuste conforme cupom fiscal',
+            }, { user_id: gestor._id, headers: { 'user-agent': 'vitest' }, ip: '127.0.0.1' });
+            expect(editada.valor_total).toBe(48.5);
+
+            const reprovada = await service.auditar(despesa._id, {
+                status_auditoria: 'reprovada',
+                motivo_reprovacao: 'Cupom ilegível',
+            }, { user_id: gestor._id });
+            expect(reprovada.status_auditoria).toBe('reprovada');
+            expect(reprovada.auditoria.motivo_reprovacao).toBe('Cupom ilegível');
+
+            const lote = await service.auditarLote({
+                ids: [despesa._id],
+                status_auditoria: 'aprovada',
+                motivo_reprovacao: '',
+            }, { user_id: gestor._id });
+            expect(lote.atualizadas).toBe(1);
+
+            const auditService = new AuditService();
+            const logs = await auditService.listar({ user_id: gestor._id, query: { entidade: 'Despesa' } });
+            expect(logs.docs.map((l) => l.acao)).toEqual(
+                expect.arrayContaining(['DESPESA_EDITADA', 'DESPESA_REPROVADA', 'DESPESA_APROVADA'])
+            );
+            await AuditLog.deleteMany({});
         });
     });
 });

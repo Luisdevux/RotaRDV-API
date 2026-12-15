@@ -5,11 +5,13 @@ skinparam roundCorner 8
 skinparam shadowing false
 skinparam sequenceMessageAlign center
 
-title **Diagrama de Sequência UML: Sincronização Bidirecional Offline-First (Push Bulk, Delta Pull e Storage Cleaner)**
+title **Diagrama de Sequência UML: Sincronização Bidirecional Offline-First v2.1 (Push em Lotes ≤ 100 KiB, Pull Paginado por Cursor e Storage Cleaner)**
 
 participant "Connectivity Listener\n(Flutter Event)" as Connectivity #LightGreen
 participant "SyncService\n(Mobile App)" as MobileSync #LightBlue
+participant "SyncBatchHelper\n(Mobile)" as Batch #Lavender
 participant "Isar Database\n(Local NoSQL)" as Isar #LightCyan
+participant "SyncPayloadLimitMiddleware\n(API)" as Limit #MistyRose
 participant "SyncController\n(API Gateway)" as Controller #LightYellow
 participant "SyncService\n(Backend)" as ApiSync #Wheat
 participant "MongoDB Server\n(BulkWrite unordered)" as Mongo #PeachPuff
@@ -20,107 +22,103 @@ participant "StorageCleanerService\n(Mobile Background)" as Cleaner #Pink
 Connectivity -> MobileSync: onConnectivityChanged([wifi / mobile])
 activate MobileSync
 
-MobileSync -> MobileSync: Aguarda 1000ms para estabilização da interface de rede
-MobileSync -> MobileSync: syncAll() [Lock de concorrência: isSyncing = true]
+MobileSync -> MobileSync: Aguarda estabilização da interface de rede
+MobileSync -> MobileSync: syncAll(maxRetries: 3) [Lock de concorrência: isSyncing = true]
 
-== 2. Fase de Push Sync (Envio de Viagens e Despesas Pendentes) ==
+== 2. Fase de Push Sync em Lotes (ordem topológica: viagens → despesas → jornadas → pontos_gps) ==
 
-MobileSync -> Isar: Consultar viagens e despesas (syncStatus != 'sincronizado')
+MobileSync -> Isar: Consultar registros (syncStatus != 'sincronizado')
 activate Isar
-Isar --> MobileSync: Lista de alterações locais (incluindo is_deleted)
+Isar --> MobileSync: Alterações locais (incluindo is_deleted)
 deactivate Isar
 
-MobileSync -> Controller: POST /sync/push { viagens: [...], despesas: [...] }
-activate Controller
+MobileSync -> Batch: sendAdaptiveChunks(itens, orçamento ≈ 90 KiB)
+activate Batch
 
-Controller -> ApiSync: pushSync(usuarioRef, viagens, despesas)
-activate ApiSync
+loop Para cada lote serializado ≤ orçamento atual
+    Batch -> Limit: POST /sync/push { viagens | despesas | jornadas | pontos_gps }
+    activate Limit
+    alt Corpo > SYNC_PUSH_MAX_BYTES (padrão 102400 bytes)
+        Limit --> Batch: HTTP 413 Payload Too Large\nHeader X-Sync-Max-Bytes
+        Batch -> Batch: Recalibra orçamento pelo header e divide o lote pela metade (recursivo)
+    else Corpo dentro do limite
+        Limit -> Controller: next()
+        deactivate Limit
+        activate Controller
+        Controller -> ApiSync: pushSync(usuarioRef, viagens, despesas, jornadas, pontosGps)
+        activate ApiSync
 
-ApiSync -> Mongo: Usuario.findById(req.user_id).populate('veiculo_id')
-activate Mongo
-Mongo --> ApiSync: Condutor e Veículo vinculado
-deactivate Mongo
+        ApiSync -> Mongo: Usuario.findById(user_id) + configurações da Empresa
+        activate Mongo
+        Mongo --> ApiSync: Condutor, veículo e políticas da empresa
+        deactivate Mongo
 
-ApiSync -> ApiSync: Montar operações de Viagens:\n- Se is_deleted: deleteOne({ _id, usuario_id })\n- Senão: updateOne({ _id, usuario_id }, { $set: v, autoSnapshots }, upsert: true)
+        ApiSync -> ApiSync: Valida isolamento (usuario_id / empresa_id),\nchave NF-e (Módulo 11) e deduplicação intra/entre lotes
+        ApiSync -> Mongo: Viagem.bulkWrite / Despesa.collection.bulkWrite /\nJornadaDiaria upsert / PontoGps.collection.bulkWrite\n{ ordered: false }
+        activate Mongo
+        Mongo --> ApiSync: { upsertedCount, deletedCount }
+        deactivate Mongo
 
-ApiSync -> Mongo: Viagem.bulkWrite(bulkViagens, { ordered: false })
-activate Mongo
-Mongo --> ApiSync: { upsertedCount, deletedCount }
-deactivate Mongo
+        ApiSync --> Controller: Estatísticas + IDs aceitos/rejeitados
+        deactivate ApiSync
+        Controller --> Batch: HTTP 200 OK
+        deactivate Controller
+        Batch -> Isar: onBatchCommitted: remove is_deleted e marca aceitos como 'sincronizado'
+    end
+end
+Batch --> MobileSync: Push concluído
+deactivate Batch
 
-ApiSync -> ApiSync: Montar operações de Despesas (Validando viagens pertencentes ao motorista)
-ApiSync -> Mongo: Despesa.collection.bulkWrite(bulkDespesas, { ordered: false })\n[Usa collection nativa para não perder Discriminators]
-activate Mongo
-Mongo --> ApiSync: { upsertedCount, deletedCount }
-deactivate Mongo
+== 3. Upload de Mídia Desacoplado com Auto-Recovery ==
 
-ApiSync --> Controller: { viagensUpserted, despesasUpserted, ... }
-deactivate ApiSync
-Controller --> MobileSync: HTTP 200 OK (Estatísticas do Push)
-deactivate Controller
-
-MobileSync -> Isar: isar.writeTxn():\n- Deleta fisicamente registros marcados com is_deleted\n- Altera status dos demais registros para 'sincronizado'
-activate Isar
-Isar --> MobileSync: OK
-deactivate Isar
-
-== 3. Fase de Upload de Mídia Desacoplado com Auto-Recovery ==
-
-MobileSync -> MobileSync: _uploadPendingPhotos()
 loop Para cada despesa com foto pendente
     MobileSync -> MobileSync: resolverOuRecuperarFotoLocal(despesaUuid, caminhoAtual)
     note over MobileSync
       Se o caminho quebrou, localiza na pasta
       /comprovantes/comprovante_{uuid}.jpg
-      evitando perda de notas fiscais físicas.
+      evitando perda de comprovantes físicos.
     end note
     MobileSync -> Controller: POST /despesas/:id/foto (multipart/form-data)
     activate Controller
-    Controller --> MobileSync: HTTP 200 OK { url }
+    Controller --> MobileSync: HTTP 200 OK { url }\n(JPEG/PNG validados por magic bytes)
     deactivate Controller
-    MobileSync -> Isar: Atualizar fotoAnexoUrl e limpar flag de foto pendente
+    MobileSync -> Isar: Atualiza fotoAnexoUrl e limpa flag de foto pendente
 end
 
-== 4. Fase de Pull Sync (Delta Sync com Timestamp) ==
+== 4. Pull Sync Incremental Paginado por Cursor (Keyset) ==
 
-MobileSync -> MobileSync: Obter last_sync_timestamp do SharedPreferences
-MobileSync -> Controller: GET /sync/pull?updatedAfter=2026-09-18T10:00:00Z
-activate Controller
+MobileSync -> MobileSync: Obtém last_sync_timestamp local
+loop Enquanto has_more = true e next_cursor inédito
+    MobileSync -> Controller: GET /sync/pull?updatedAfter=...&limit=...&cursor=...
+    activate Controller
+    Controller -> ApiSync: pullSync(usuarioRef, updatedAfter, { limit, cursor })
+    activate ApiSync
+    ApiSync -> ApiSync: Valida updatedAfter (HTTP 400 se inválido)\nlimit limitado por SYNC_PULL_DEFAULT_LIMIT / SYNC_PULL_MAX_LIMIT
+    ApiSync -> Mongo: find({ ..., updatedAt > updatedAfter })\n.sort({ updatedAt: 1, _id: 1 }).limit(limit + 1)\n(viagens, despesas, jornadas)
+    activate Mongo
+    Mongo --> ApiSync: Página de registros modificados
+    deactivate Mongo
+    ApiSync --> Controller: { viagens, despesas, jornadas, server_time,\npagination: { limit, has_more, next_cursor } }\n(metadados de veículo/rotas só na 1ª página)
+    deactivate ApiSync
+    Controller --> MobileSync: HTTP 200 OK
+    deactivate Controller
+    MobileSync -> Isar: Upsert local dos registros recebidos
+end
+MobileSync -> MobileSync: Grava last_sync_timestamp = server_time da 1ª página
 
-Controller -> ApiSync: pullSync(usuarioRef, updatedAfter)
-activate ApiSync
+== 5. Exclusão Automática de Fotos Locais Antigas (Storage Cleaner) ==
 
-ApiSync -> Mongo: Viagem.find({ usuario_id, updatedAt: { $gt: dateLimit } }).lean()\nDespesa.find({ viagem_id: { $in: motoristaViagens }, updatedAt: { $gt: dateLimit } }).lean()
-activate Mongo
-Mongo --> ApiSync: Viagens e despesas modificadas na nuvem
-deactivate Mongo
-
-ApiSync --> Controller: { viagens, despesas, veiculo }
-deactivate ApiSync
-Controller --> MobileSync: HTTP 200 OK { deltaData }
-deactivate Controller
-
-MobileSync -> Isar: Inserir/Atualizar registros recebidos no IsarDB
-activate Isar
-Isar --> MobileSync: Banco local atualizado
-deactivate Isar
-
-MobileSync -> MobileSync: Gravar novo last_sync_timestamp (Data do servidor)
-
-== 5. Fase de Exclusão Automática de Fotos Locais Antigas (Storage Cleaner) ==
-
-MobileSync -> Cleaner: limparComprovantesAntigosLocais(dias: 15)
+MobileSync -> Cleaner: purgeOldSyncedPhotos()
 activate Cleaner
-Cleaner -> Isar: Consultar despesas com foto sincronizada na nuvem há > 15 dias
+Cleaner -> Isar: Consulta despesas com foto já sincronizada de viagens concluídas há > 15 dias
 activate Isar
-Isar --> Cleaner: Lista de comprovantes antigos seguros
+Isar --> Cleaner: Comprovantes antigos seguros na nuvem
 deactivate Isar
-
-Cleaner -> Cleaner: Exclui arquivos físicos locais do disco do smartphone (/comprovantes/*.jpg)
-Cleaner --> MobileSync: { arquivosRemovidos: 8, bytesLiberados: "24.5 MB" }
+Cleaner -> Cleaner: Exclui arquivos físicos locais (/comprovantes/*.jpg)
+Cleaner --> MobileSync: Espaço liberado
 deactivate Cleaner
 
-MobileSync -> MobileSync: syncEventNotifier.value++ (Notifica telas da UI para rebuild)
+MobileSync -> MobileSync: syncEventNotifier.value++ (Notifica telas da UI)
 MobileSync -> MobileSync: isSyncing = false
 deactivate MobileSync
 

@@ -12,6 +12,7 @@ import UsuarioRepository from '../repositories/UsuarioRepository.js';
 import VeiculoRepository from '../repositories/VeiculoRepository.js';
 import EmpresaRepository from '../repositories/EmpresaRepository.js';
 import UploadService from './UploadService.js';
+import AuditService from './AuditService.js';
 
 class UsuarioService {
     constructor() {
@@ -26,7 +27,7 @@ class UsuarioService {
         try {
             await ValidationHelper.validarAcessoEmpresaAdmin(this.empresaRepository, usuarioLogado, targetUser.empresa_id);
             return true;
-        } catch (_) {
+        } catch {
             return false;
         }
     }
@@ -45,7 +46,9 @@ class UsuarioService {
                 try {
                     await ValidationHelper.validarAcessoEmpresaAdmin(this.empresaRepository, usuarioLogado, targetUser.empresa_id);
                     isAdminDestaEmpresa = true;
-                } catch (_) {}
+                } catch {
+                    isAdminDestaEmpresa = false;
+                }
             }
 
             // Verifica se o usuário logado é o mesmo que está sendo buscado, isso resolve um bug identificado quando trocava a senha,
@@ -73,17 +76,18 @@ class UsuarioService {
         }
 
         const filtrosOverride = {};
-        if (!isSuperAdmin) {
-            if (usuarioLogado?.role === 'admin') {
-                const targetEmpresaId = req.query?.empresa_id || req.validatedQuery?.empresa_id;
-                if (targetEmpresaId) {
-                    await ValidationHelper.validarAcessoEmpresaAdmin(this.empresaRepository, usuarioLogado, targetEmpresaId);
-                    filtrosOverride.empresa_id = targetEmpresaId;
-                } else {
-                    filtrosOverride.empresa_id = usuarioLogado.empresa_id;
+        const q = req.validatedQuery || req.query || {};
+        if (!req.params?.id) {
+            const empresasIds = await ValidationHelper.resolverEmpresasEscopo(
+                this.empresaRepository,
+                usuarioLogado,
+                {
+                    empresa_id: q.empresa_id || null,
+                    incluir_filiais: q.incluir_filiais,
                 }
-            } else {
-                filtrosOverride.empresa_id = usuarioLogado.empresa_id;
+            );
+            if (empresasIds !== null) {
+                filtrosOverride.empresa_id = empresasIds.length === 1 ? empresasIds[0] : empresasIds;
             }
         }
 
@@ -162,7 +166,9 @@ class UsuarioService {
             try {
                 const emp = await this.empresaRepository.buscarPorID(data.empresa_id);
                 if (emp) nomeEmpresa = emp.nome_empresa;
-            } catch (_) {}
+            } catch {
+                nomeEmpresa = '';
+            }
         }
 
         // Roteamento de e-mails de boas-vindas com base no perfil
@@ -308,10 +314,21 @@ class UsuarioService {
             customMessage: 'Você não tem permissões para alterar o status deste usuário.',
         });
 
+        const statusAnterior = targetUser.status;
         const data = await this.repository.atualizar(id, { status: parsedData.status });
         if (parsedData.status === 'inativo') {
             await this.repository.removerTokens(id).catch(() => undefined);
         }
+        await AuditService.registrar({
+            empresaId: targetUser.empresa_id,
+            ator: usuarioLogado,
+            acao: 'USUARIO_STATUS_ALTERADO',
+            entidade: 'Usuario',
+            entidadeId: id,
+            antes: { status: statusAnterior },
+            depois: { status: parsedData.status },
+            req,
+        });
         return data;
     }
 
