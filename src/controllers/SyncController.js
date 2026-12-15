@@ -1,7 +1,7 @@
 // src/controllers/SyncController.js
 
 import SyncService from '../services/SyncService.js';
-import { SyncPayloadSchema } from '../utils/validators/schemas/zod/SyncSchema.js';
+import { SyncPayloadSchema, SyncPullQuerySchema } from '../utils/validators/schemas/zod/SyncSchema.js';
 import {
     CommonResponse,
     CustomError,
@@ -14,13 +14,13 @@ class SyncController {
     }
 
     async push(req, res) {
-        if(!req.body || Object.keys(req.body).length === 0) {
-          throw new CustomError({
-              statusCode: HttpStatusCodes.BAD_REQUEST.code,
-              errorType: 'validationError',
-              field: 'body',
-              customMessage: 'O corpo da requisição é obrigatório para sincronização.',
-          });
+        if (!req.body || Object.keys(req.body).length === 0) {
+            throw new CustomError({
+                statusCode: HttpStatusCodes.BAD_REQUEST.code,
+                errorType: 'validationError',
+                field: 'body',
+                customMessage: 'O corpo da requisição é obrigatório para sincronização.',
+            });
         }
 
         const payload = await SyncPayloadSchema.parseAsync(req.body);
@@ -28,7 +28,8 @@ class SyncController {
             { _id: req.user_id },
             payload.viagens,
             payload.despesas,
-            payload.jornadas
+            payload.jornadas,
+            payload.pontos_gps
         );
 
         return CommonResponse.success(
@@ -38,9 +39,14 @@ class SyncController {
             'Sincronização Push concluída com sucesso!'
         );
     }
+
     async pull(req, res) {
-        const { updatedAfter } = req.query;
-        const data = await this.service.pullSync({ _id: req.user_id }, updatedAfter);
+        const query = await SyncPullQuerySchema.parseAsync(req.query || {});
+        const data = await this.service.pullSync(
+            { _id: req.user_id },
+            query.updatedAfter,
+            { limit: query.limit, cursor: query.cursor }
+        );
 
         return CommonResponse.success(
             res,

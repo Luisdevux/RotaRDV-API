@@ -10,10 +10,15 @@ import Empresa from '../models/Empresa.js';
 import RotaMeta from '../models/RotaMeta.js';
 import JornadaDiaria from '../models/JornadaDiaria.js';
 import FechamentoRdv from '../models/FechamentoRdv.js';
+import PontoGps from '../models/PontoGps.js';
 import {
+    CustomError,
+    HttpStatusCodes,
     DateHelper,
     resolverConfiguracoesEmpresa,
     calcularCicloReferencia,
+    sanitizarChaveNfe,
+    parseChaveNfe,
 } from '../utils/helpers/index.js';
 import MediaMetaService from './MediaMetaService.js';
 import ViagemDomainValidator from '../utils/validators/domain/ViagemDomainValidator.js';
@@ -40,7 +45,7 @@ class SyncService {
         return await Veiculo.find(filtro).sort({ numero_frota: 1, placa: 1 }).lean();
     }
 
-    async pushSync(usuarioRef, viagens, despesas, jornadas = []) {
+    async pushSync(usuarioRef, viagens, despesas, jornadas = [], pontosGps = []) {
         const userId = usuarioRef._id || usuarioRef;
         const usuarioLogado = await Usuario.findById(userId).populate('veiculo_id');
 
@@ -51,6 +56,7 @@ class SyncService {
             despesasDeleted: 0,
             jornadasUpserted: 0,
             jornadasDeleted: 0,
+            pontosGpsUpserted: 0,
             rejeitados: []
         };
 
@@ -353,13 +359,17 @@ class SyncService {
             }
 
             if (viagensDeletadasIds.length > 0) {
-                await Despesa.deleteMany({ viagem_id: { $in: viagensDeletadasIds } });
+                await Promise.all([
+                    Despesa.deleteMany({ viagem_id: { $in: viagensDeletadasIds } }),
+                    PontoGps.deleteMany({ viagem_id: { $in: viagensDeletadasIds } }),
+                ]);
             }
         }
 
         // 2. Processamento e validação de Despesas
         if (despesas && despesas.length > 0) {
             const bulkDespesas = [];
+            const chavesNfeLote = new Set();
 
             for (const d of despesas) {
                 // Se for exclusão física solicitada pelo cliente
@@ -404,6 +414,78 @@ class SyncService {
                 // Segurança: motorista nunca pode autoaprovar despesas via sync offline
                 d.status_auditoria = 'pendente';
                 delete d.auditoria;
+
+                // Validação e deduplicação de chave NF-e/NFC-e (OCR / QR Code)
+                if (d.chave_nfe) {
+                    const parsedChave = parseChaveNfe(d.chave_nfe);
+                    if (!parsedChave) {
+                        results.rejeitados.push({
+                            id: d._id,
+                            tipo: 'DESPESA',
+                            motivo: 'Chave de acesso NF-e/NFC-e inválida (Módulo 11).',
+                            campo: 'chave_nfe',
+                        });
+                        continue;
+                    }
+                    d.chave_nfe = parsedChave.chave_nfe;
+                    if (!d.numero_nota) d.numero_nota = parsedChave.numero_nota;
+                    if (!d.cnpj_fornecedor) d.cnpj_fornecedor = parsedChave.cnpj_fornecedor;
+
+                    const empresaAlvo = viagemVinculada.empresa_id || usuarioLogado.empresa_id;
+                    if (chavesNfeLote.has(d.chave_nfe)) {
+                        results.rejeitados.push({
+                            id: d._id,
+                            tipo: 'DESPESA',
+                            motivo: 'Cupom fiscal duplicado dentro do mesmo lote de sincronização (chave NF-e/NFC-e).',
+                            campo: 'chave_nfe',
+                        });
+                        continue;
+                    }
+                    const candidatas = await Despesa.find({
+                        chave_nfe: d.chave_nfe,
+                        _id: { $ne: String(d._id) },
+                    }).select('_id viagem_id').lean();
+                    if (candidatas.length > 0) {
+                        let isDup = !empresaAlvo;
+                        if (empresaAlvo) {
+                            const vMesmaEmpresa = await Viagem.findOne({
+                                _id: { $in: candidatas.map((c) => c.viagem_id) },
+                                empresa_id: empresaAlvo,
+                            }).select('_id').lean();
+                            isDup = Boolean(vMesmaEmpresa);
+                        }
+                        if (isDup) {
+                            results.rejeitados.push({
+                                id: d._id,
+                                tipo: 'DESPESA',
+                                motivo: 'Este cupom fiscal (chave NF-e/NFC-e) já foi lançado em outra despesa da empresa.',
+                                campo: 'chave_nfe',
+                            });
+                            continue;
+                        }
+                    }
+                    chavesNfeLote.add(d.chave_nfe);
+                } else if (d.chave_nfe !== undefined) {
+                    d.chave_nfe = sanitizarChaveNfe(d.chave_nfe);
+                }
+
+                if (d.origem_leitura && !['MANUAL', 'QR_CODE', 'OCR'].includes(d.origem_leitura)) {
+                    d.origem_leitura = 'MANUAL';
+                }
+
+                if (d.localizacao && typeof d.localizacao === 'object') {
+                    const lat = Number(d.localizacao.latitude);
+                    const lng = Number(d.localizacao.longitude);
+                    if (Number.isFinite(lat) && Number.isFinite(lng) && lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180) {
+                        d.localizacao = {
+                            latitude: lat,
+                            longitude: lng,
+                            precisao: Number.isFinite(Number(d.localizacao.precisao)) ? Math.max(0, Number(d.localizacao.precisao)) : null,
+                        };
+                    } else {
+                        delete d.localizacao;
+                    }
+                }
 
                 // Protege contra sobrescrever uma foto_anexo já enviada caso o sync venha sem a URL
                 if (!d.foto_anexo) {
@@ -450,7 +532,7 @@ class SyncService {
             }
         }
 
-        // 3. Processamento e validação de Jornadas Diárias (RDV Legal — Doc 62)
+        // 3. Processamento e validação de Jornadas Diárias (Controle de Jornada CLT)
         if (Array.isArray(jornadas) && jornadas.length > 0) {
             const diaInicioCiclo = configEmpresa?.rdv?.dia_inicio_ciclo || 21;
 
@@ -581,10 +663,163 @@ class SyncService {
             }
         }
 
+        // 4. Processamento em lote de pontos GPS de auditoria de rota
+        if (Array.isArray(pontosGps) && pontosGps.length > 0) {
+            const bulkPontos = [];
+            for (const p of pontosGps) {
+                const viagemVinculada = mapaViagens.get(String(p.viagem_id));
+                if (!p.viagem_id || !viagemVinculada) {
+                    results.rejeitados.push({
+                        id: p._id,
+                        tipo: 'PONTO_GPS',
+                        motivo: 'A viagem associada a este ponto GPS não existe ou não pertence a este motorista.',
+                        campo: 'viagem_id',
+                    });
+                    continue;
+                }
+
+                const lat = Number(p.latitude);
+                const lng = Number(p.longitude);
+                if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+                    results.rejeitados.push({
+                        id: p._id,
+                        tipo: 'PONTO_GPS',
+                        motivo: 'Coordenadas geográficas inválidas.',
+                        campo: 'latitude',
+                    });
+                    continue;
+                }
+
+                const capturadoEm = DateHelper.parseFlexibleDate(p.capturado_em) || new Date(p.capturado_em);
+                if (Number.isNaN(capturadoEm.getTime())) {
+                    results.rejeitados.push({
+                        id: p._id,
+                        tipo: 'PONTO_GPS',
+                        motivo: 'Timestamp de captura GPS inválido.',
+                        campo: 'capturado_em',
+                    });
+                    continue;
+                }
+
+                const now = new Date();
+                bulkPontos.push({
+                    updateOne: {
+                        filter: { _id: String(p._id) },
+                        update: {
+                            $setOnInsert: {
+                                _id: String(p._id),
+                                viagem_id: String(p.viagem_id),
+                                usuario_id: usuarioLogado._id,
+                                empresa_id: viagemVinculada.empresa_id || usuarioLogado.empresa_id || null,
+                                latitude: lat,
+                                longitude: lng,
+                                precisao: p.precisao !== undefined && p.precisao !== null ? Math.max(0, Number(p.precisao)) : null,
+                                velocidade_kmh: p.velocidade_kmh !== undefined && p.velocidade_kmh !== null ? Math.max(0, Number(p.velocidade_kmh)) : null,
+                                altitude: p.altitude !== undefined && p.altitude !== null ? Number(p.altitude) : null,
+                                heading: p.heading !== undefined && p.heading !== null ? Math.min(360, Math.max(0, Number(p.heading))) : null,
+                                capturado_em: capturadoEm,
+                                createdAt: now,
+                                updatedAt: now,
+                            },
+                        },
+                        upsert: true,
+                    },
+                });
+            }
+
+            if (bulkPontos.length > 0) {
+                const pRes = await PontoGps.collection.bulkWrite(bulkPontos, { ordered: false }).catch((err) => err);
+                const resObj = pRes.result ? pRes.result : pRes;
+                results.pontosGpsUpserted = (resObj.upsertedCount || pRes.upsertedCount || 0) + (resObj.modifiedCount || pRes.modifiedCount || 0);
+            }
+        }
+
         return results;
     }
 
-    async pullSync(usuarioRef, updatedAfter) {
+    _encodePullCursor(state) {
+        return Buffer.from(JSON.stringify(state), 'utf8').toString('base64url');
+    }
+
+    _decodePullCursor(cursorStr) {
+        if (!cursorStr) return null;
+        try {
+            const parsed = JSON.parse(Buffer.from(String(cursorStr), 'base64url').toString('utf8'));
+            if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+                throw new Error('Estrutura de cursor inválida');
+            }
+            for (const key of ['v', 'd', 'j']) {
+                const entry = parsed[key];
+                if (entry !== undefined && entry !== 'DONE') {
+                    if (!entry || typeof entry !== 'object' || !entry.t || !entry.id) {
+                        throw new Error(`Cursor inválido em ${key}`);
+                    }
+                    const dt = new Date(entry.t);
+                    if (Number.isNaN(dt.getTime())) {
+                        throw new Error(`Timestamp de cursor inválido em ${key}`);
+                    }
+                }
+            }
+            return parsed;
+        } catch {
+            throw new CustomError({
+                statusCode: HttpStatusCodes.BAD_REQUEST.code,
+                errorType: 'validationError',
+                field: 'cursor',
+                customMessage: 'Cursor de paginação inválido ou corrompido.',
+            });
+        }
+    }
+
+    async _paginarEntidadePull(Model, baseFilter, entityCursor, limit) {
+        if (entityCursor === 'DONE') {
+            return { docs: [], hasMore: false, nextCursor: 'DONE' };
+        }
+
+        let queryFilter = baseFilter;
+        if (entityCursor && typeof entityCursor === 'object') {
+            const cDate = new Date(entityCursor.t);
+            const cId = String(entityCursor.id);
+            queryFilter = {
+                $and: [
+                    baseFilter,
+                    {
+                        $or: [
+                            { updatedAt: { $gt: cDate } },
+                            { updatedAt: cDate, _id: { $gt: cId } },
+                        ],
+                    },
+                ],
+            };
+        }
+
+        const rows = await Model.find(queryFilter)
+            .sort({ updatedAt: 1, _id: 1 })
+            .limit(limit + 1)
+            .lean();
+
+        if (rows.length > limit) {
+            const docs = rows.slice(0, limit);
+            const last = docs[docs.length - 1];
+            const lastDate = new Date(last.updatedAt || last.createdAt || 0);
+            return {
+                docs,
+                hasMore: true,
+                nextCursor: { t: lastDate.toISOString(), id: String(last._id) },
+            };
+        }
+
+        return { docs: rows, hasMore: false, nextCursor: 'DONE' };
+    }
+
+    async pullSync(usuarioRef, updatedAfter, { limit, cursor } = {}) {
+        const serverTime = new Date().toISOString();
+        const maxLimit = Math.min(1000, Math.max(10, Number.parseInt(process.env.SYNC_PULL_MAX_LIMIT || '500', 10) || 500));
+        const defaultLimit = Math.min(maxLimit, Math.max(1, Number.parseInt(process.env.SYNC_PULL_DEFAULT_LIMIT || '200', 10) || 200));
+        const effectiveLimit = Math.min(maxLimit, Math.max(1, Number.parseInt(limit, 10) || defaultLimit));
+        const parsedCursor = this._decodePullCursor(cursor);
+        const isFirstPage = !parsedCursor;
+
         const userId = usuarioRef._id || usuarioRef;
         const usuarioLogado = await Usuario.findById(userId).populate('veiculo_id');
 
@@ -599,49 +834,89 @@ class SyncService {
                 jornadas: [],
                 fechamentos_rdv: [],
                 viagens_ativas_ids: [],
-                despesas_ativas_ids: []
+                despesas_ativas_ids: [],
+                server_time: serverTime,
+                pagination: {
+                    limit: effectiveLimit,
+                    has_more: false,
+                    next_cursor: null,
+                    is_first_page: isFirstPage,
+                },
             };
         }
 
-        // Pega todos os IDs de viagens e despesas ativas do motorista para reconciliação de exclusões no cliente
+        // Pega todos os IDs de viagens ativas do motorista (necessário para filtro de despesas e reconciliação na 1ª página)
         const viagensAllMotorista = await Viagem.find({ usuario_id: usuarioLogado._id }, '_id').lean();
         const idsMotorista = viagensAllMotorista.map(v => String(v._id));
 
-        const despesasAllMotorista = idsMotorista.length > 0
-            ? await Despesa.find({ viagem_id: { $in: idsMotorista } }, '_id').lean()
-            : [];
-        const idsDespesasAtivas = despesasAllMotorista.map(d => String(d._id));
+        const dateLimit = updatedAfter ? DateHelper.parseFlexibleDate(updatedAfter) : null;
+        if (updatedAfter && !dateLimit) {
+            throw new CustomError({
+                statusCode: HttpStatusCodes.BAD_REQUEST.code,
+                errorType: 'validationError',
+                field: 'updatedAfter',
+                customMessage: 'Parâmetro updatedAfter inválido. Utilize ISO-8601 ou DD/MM/YYYY.',
+            });
+        }
 
         const queryViagem = { usuario_id: usuarioLogado._id };
         const queryDespesa = { viagem_id: { $in: idsMotorista } };
+        const queryJornada = { usuario_id: usuarioLogado._id };
 
         // Delta Sync: Retornar apenas registros criados ou editados após a última sincronização
-        if (updatedAfter) {
-            const dateLimit = DateHelper.parseFlexibleDate(updatedAfter);
-            if (dateLimit) {
-                queryViagem.updatedAt = { $gt: dateLimit };
-                queryDespesa.updatedAt = { $gt: dateLimit };
-            }
+        if (dateLimit) {
+            queryViagem.updatedAt = { $gt: dateLimit };
+            queryDespesa.updatedAt = { $gt: dateLimit };
+            queryJornada.updatedAt = { $gt: dateLimit };
         }
 
-        const viagens = await Viagem.find(queryViagem).lean();
-        const despesas = idsMotorista.length > 0 ? await Despesa.find(queryDespesa).lean() : [];
-        const queryJornada = { usuario_id: usuarioLogado._id };
-        if (updatedAfter) {
-            const dateLimit = DateHelper.parseFlexibleDate(updatedAfter);
-            if (dateLimit) {
-                queryJornada.updatedAt = { $gt: dateLimit };
-            }
+        const [vPage, dPage, jPage] = await Promise.all([
+            this._paginarEntidadePull(Viagem, queryViagem, parsedCursor?.v, effectiveLimit),
+            idsMotorista.length > 0
+                ? this._paginarEntidadePull(Despesa, queryDespesa, parsedCursor?.d, effectiveLimit)
+                : Promise.resolve({ docs: [], hasMore: false, nextCursor: 'DONE' }),
+            this._paginarEntidadePull(JornadaDiaria, queryJornada, parsedCursor?.j, effectiveLimit),
+        ]);
+
+        const hasMore = vPage.hasMore || dPage.hasMore || jPage.hasMore;
+        const nextCursor = hasMore
+            ? this._encodePullCursor({
+                v: vPage.nextCursor,
+                d: dPage.nextCursor,
+                j: jPage.nextCursor,
+            })
+            : null;
+
+        const respostaBase = {
+            viagens: vPage.docs,
+            despesas: dPage.docs,
+            jornadas: jPage.docs,
+            server_time: serverTime,
+            pagination: {
+                limit: effectiveLimit,
+                has_more: hasMore,
+                next_cursor: nextCursor,
+                is_first_page: isFirstPage,
+            },
+        };
+
+        if (!isFirstPage) {
+            return respostaBase;
         }
-        const [jornadas, fechamentosRdv] = await Promise.all([
-            JornadaDiaria.find(queryJornada).sort({ data_referencia: -1 }).lean(),
+
+        const [despesasAllMotorista, fechamentosRdv, configEmpresa] = await Promise.all([
+            idsMotorista.length > 0
+                ? Despesa.find({ viagem_id: { $in: idsMotorista } }, '_id').lean()
+                : Promise.resolve([]),
             FechamentoRdv.find({ usuario_id: usuarioLogado._id })
                 .select('-snapshot_canonico_json')
                 .sort({ ciclo_referencia: -1 })
                 .limit(12)
                 .lean(),
+            resolverConfiguracoesEmpresa(usuarioLogado.empresa_id, Empresa),
         ]);
-        const configEmpresa = await resolverConfiguracoesEmpresa(usuarioLogado.empresa_id, Empresa);
+
+        const idsDespesasAtivas = despesasAllMotorista.map(d => String(d._id));
         const veiculosDisponiveis = await this._obterVeiculosDisponiveis(usuarioLogado, configEmpresa);
 
         let rotasMetas = [];
@@ -662,16 +937,14 @@ class SyncService {
         }
 
         return {
-            viagens,
-            despesas,
+            ...respostaBase,
             veiculo: usuarioLogado.veiculo_id || null,
             veiculos_disponiveis: veiculosDisponiveis,
             configuracoes_empresa: configEmpresa,
             rotas_metas: rotasMetas,
-            jornadas,
             fechamentos_rdv: fechamentosRdv,
             viagens_ativas_ids: idsMotorista,
-            despesas_ativas_ids: idsDespesasAtivas
+            despesas_ativas_ids: idsDespesasAtivas,
         };
     }
 }
