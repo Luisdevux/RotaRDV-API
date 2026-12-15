@@ -143,7 +143,7 @@ class AuthService {
               audience: process.env.GOOGLE_CLIENT_ID,
           });
           payload = ticket.getPayload();
-        } catch (error) {
+        } catch {
             throw new CustomError({
                 statusCode: HttpStatusCodes.UNAUTHORIZED.code,
                 errorType: 'invalidToken',
@@ -153,7 +153,7 @@ class AuthService {
             });
         }
 
-        const { sub: googleId, email, name, picture } = payload;
+        const { sub: googleId, email, picture } = payload;
 
         // 2. Buscar usuário pelo googleId ou email
         let user = await this.repository.buscarPorGoogleId(googleId);
@@ -267,7 +267,7 @@ class AuthService {
         // Validar a assinatura do refresh token (não apenas comparação de string)
         try {
             jwt.verify(token, process.env.JWT_SECRET_REFRESH_TOKEN);
-        } catch (error) {
+        } catch {
             throw new CustomError({
                 statusCode: HttpStatusCodes.UNAUTHORIZED.code,
                 errorType: 'invalidToken',
@@ -542,7 +542,9 @@ class AuthService {
                 cargo: 'Administrador Master',
                 role: 'admin'
             });
-        } catch (_) {}
+        } catch {
+            // Falha no disparo assíncrono de e-mail não interrompe o cadastro
+        }
 
         const adminLimpo = novoAdmin.toObject ? novoAdmin.toObject() : novoAdmin;
         delete adminLimpo.senha;

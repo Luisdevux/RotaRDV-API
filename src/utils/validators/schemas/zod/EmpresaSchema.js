@@ -23,6 +23,46 @@ const EnderecoSchema = z.object({
     }),
 }).optional();
 
+const ConfiguracaoEixoSchema = z.object({
+    codigo: z.string().trim().min(1, 'Código da configuração de eixo é obrigatório.'),
+    label: z.string().trim().min(1, 'Rótulo da configuração de eixo é obrigatório.'),
+    eixos: z.coerce.number().int().min(2, 'Mínimo de 2 eixos.').max(20, 'Máximo de 20 eixos.'),
+});
+
+const MetaGeralRegimeSchema = z.object({
+    codigo_eixo: z.string().trim().min(1, 'Código de eixo é obrigatório.'),
+    regime_carga: z.enum(['C/C', 'V/C', 'V/V', 'CITY']),
+    meta_km_l: z.coerce.number().positive('A meta km/L deve ser maior que zero.'),
+});
+
+const ConfiguracoesEmpresaSchema = z.object({
+    timezone: z.string().trim().min(3).optional(),
+    rdv: z.object({
+        dia_inicio_ciclo: z.coerce.number().int().min(1).max(28).optional(),
+        refeicao_minima_minutos: z.coerce.number().int().min(15).max(240).optional(),
+        interjornada_minima_minutos: z.coerce.number().int().min(300).max(1440).optional(),
+        max_direcao_continua_minutos: z.coerce.number().int().min(60).max(600).optional(),
+        intervalo_direcao_minutos: z.coerce.number().int().min(5).max(120).optional(),
+        intervalo_curto_apos_minutos: z.coerce.number().int().min(30).max(360).optional(),
+        intervalo_curto_minutos: z.coerce.number().int().min(5).max(60).optional(),
+        max_dias_sem_folga: z.coerce.number().int().min(1).max(30).optional(),
+        velocidade_pista_seca_kmh: z.coerce.number().int().min(30).max(120).optional(),
+        velocidade_pista_molhada_kmh: z.coerce.number().int().min(20).max(100).optional(),
+        telefone_emergencia: z.string().trim().optional(),
+        setor_emissor: z.string().trim().optional(),
+        revisao_documento: z.string().trim().optional(),
+    }).optional(),
+    combustivel: z.object({
+        tolerancia_bomba_reais: z.coerce.number().min(0).max(50).optional(),
+        casas_decimais_valor_litro: z.coerce.number().int().min(2).max(4).optional(),
+        exigir_numero_nota_abastecimento: z.boolean().optional(),
+        exigir_comprovante_abastecimento: z.boolean().optional(),
+        permitir_motorista_trocar_veiculo: z.boolean().optional(),
+        configuracoes_eixos: z.array(ConfiguracaoEixoSchema).optional(),
+        metas_gerais_por_regime: z.array(MetaGeralRegimeSchema).optional(),
+    }).optional(),
+}).optional();
+
 const EmpresaSchema = z.object({
     nome_empresa: z
         .string()
@@ -37,6 +77,7 @@ const EmpresaSchema = z.object({
         .refine((val) => ValidationHelper.isValidCnpj(val), {
             message: 'CNPJ inválido.',
         }),
+    inscricao_estadual: z.string().trim().optional(),
     email: z
         .string()
         .email('Formato de email corporativo inválido.')
@@ -51,6 +92,8 @@ const EmpresaSchema = z.object({
         })
         .optional(),
     admin_id: objectIdSchema.optional(),
+    herdar_configuracoes_matriz: z.boolean().optional(),
+    configuracoes: ConfiguracoesEmpresaSchema,
 });
 
 const EmpresaUpdateSchema = EmpresaSchema.partial();
@@ -90,9 +133,12 @@ const CadastrarMotoristaEmpresaSchema = z.object({
         })
         .optional()
         .nullable(),
+    rg: z.string().trim().optional(),
+    matricula: z.string().trim().optional(),
     telefone: z.string().optional(),
     cargo: z.string().optional().default('Motorista'),
     veiculo_id: objectIdSchema.optional(),
+    veiculos_autorizados: z.array(objectIdSchema).optional(),
     senha: z
         .string()
         .min(8, 'A senha deve ter pelo menos 8 caracteres.')

@@ -39,6 +39,17 @@ export const UsuarioQuerySchema = z.object({
     empresa_id: z
         .string()
         .optional(),
+    incluir_filiais: z
+        .preprocess((val) => val === 'true' || val === true || val === '1' || val === 1, z.boolean())
+        .optional(),
+    rg: z
+        .string()
+        .optional()
+        .transform((val) => val?.trim()),
+    matricula: z
+        .string()
+        .optional()
+        .transform((val) => val?.trim()),
     empresa_nome: z
         .string()
         .optional()

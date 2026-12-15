@@ -5,7 +5,12 @@ import {
   HttpStatusCodes,
 } from '../utils/helpers/index.js';
 import DespesaService from '../services/DespesaService.js';
-import { DespesaSchema } from '../utils/validators/schemas/zod/DespesaSchema.js';
+import {
+  DespesaSchema,
+  DespesaUpdateSchema,
+  DespesaAuditoriaSchema,
+  DespesaAuditoriaLoteSchema,
+} from '../utils/validators/schemas/zod/DespesaSchema.js';
 import { DespesaQuerySchema, DespesaIdSchema } from '../utils/validators/schemas/zod/querys/DespesaQuerySchema.js';
 
 class DespesaController {
@@ -58,6 +63,45 @@ class DespesaController {
       data,
       HttpStatusCodes.OK.code,
       `${totalDocs} despesa(s) encontrada(s).`
+    );
+  }
+
+  async atualizar(req, res) {
+    const { id } = req.params;
+    DespesaIdSchema.parse(id);
+
+    const parsedData = DespesaUpdateSchema.parse(req.body || {});
+    const data = await this.service.atualizar(id, parsedData, req);
+    return CommonResponse.success(
+      res,
+      data,
+      HttpStatusCodes.OK.code,
+      'Despesa atualizada com sucesso.'
+    );
+  }
+
+  async auditar(req, res) {
+    const { id } = req.params;
+    DespesaIdSchema.parse(id);
+
+    const parsedData = DespesaAuditoriaSchema.parse(req.body || {});
+    const data = await this.service.auditar(id, parsedData, req);
+    return CommonResponse.success(
+      res,
+      data,
+      HttpStatusCodes.OK.code,
+      `Auditoria da despesa atualizada para "${parsedData.status_auditoria}".`
+    );
+  }
+
+  async auditarLote(req, res) {
+    const parsedData = DespesaAuditoriaLoteSchema.parse(req.body || {});
+    const data = await this.service.auditarLote(parsedData, req);
+    return CommonResponse.success(
+      res,
+      data,
+      HttpStatusCodes.OK.code,
+      `${data.atualizadas} despesa(s) atualizada(s) em lote.`
     );
   }
 

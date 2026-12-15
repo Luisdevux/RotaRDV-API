@@ -39,6 +39,23 @@ class DespesaFilterBuild {
         return this;
     }
 
+    comStatusAuditoria(statusAuditoria) {
+        if (statusAuditoria) {
+            this.filtros.status_auditoria = statusAuditoria;
+        }
+        return this;
+    }
+
+    comNumeroNota(numeroNota) {
+        if (numeroNota && String(numeroNota).trim()) {
+            this.filtros.numero_nota = {
+                $regex: escapeRegex(String(numeroNota).trim()),
+                $options: 'i',
+            };
+        }
+        return this;
+    }
+
     comSemComprovante(semComprovante) {
         if (semComprovante === true) {
             this.andClauses.push({
@@ -70,6 +87,7 @@ class DespesaFilterBuild {
             const regex = { $regex: escapeRegex(busca.trim()), $options: 'i' };
             const orClause = [
                 { local: regex },
+                { numero_nota: regex },
                 { descricao: regex },
                 { oficina_nome: regex },
                 { praca_nome: regex },

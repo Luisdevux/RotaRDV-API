@@ -244,8 +244,6 @@ class UploadService {
     async substituirMultiplasImagens(files, imagensAntigas = [], options = {}) {
         const resultados = await this.processarMultiplasImagens(files, options);
 
-        const urls = resultados.map(r => r.url);
-
         // Deleta antigas em background
         if (imagensAntigas && imagensAntigas.length > 0) {
             imagensAntigas.forEach(url => {

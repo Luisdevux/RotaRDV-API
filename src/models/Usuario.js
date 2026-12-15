@@ -45,6 +45,16 @@ class Usuario {
                 sparse: true,
                 trim: true
             },
+            rg: {
+                type: String,
+                default: "",
+                trim: true
+            },
+            matricula: {
+                type: String,
+                default: "",
+                trim: true
+            },
             telefone: {
                 type: String,
                 default: ""
@@ -83,6 +93,10 @@ class Usuario {
             veiculo_id: {
                 type: mongoose.Schema.Types.ObjectId,
                 ref: "veiculos"
+            },
+            veiculos_autorizados: {
+                type: [{ type: mongoose.Schema.Types.ObjectId, ref: "veiculos" }],
+                default: []
             },
             refreshtoken: {
                 type: String,

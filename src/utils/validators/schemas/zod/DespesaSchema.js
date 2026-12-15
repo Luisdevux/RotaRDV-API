@@ -26,8 +26,10 @@ const baseDespesaSchema = z.object({
         message: "A data da despesa não pode estar no futuro."
     }),
     local: z.string().optional(),
+    numero_nota: z.string().trim().max(80).optional(),
     descricao: z.string().optional(),
-    foto_anexo: z.string().optional()
+    foto_anexo: z.string().optional(),
+    pago_pelo_motorista: z.boolean().optional().default(false)
 });
 
 // Schema Abastecimento
@@ -39,15 +41,8 @@ const abastecimentoSchema = baseDespesaSchema.extend({
         errorMap: () => ({ message: "Tipo de combustível inválido." })
     }),
     km_atual: z.number().positive("KM atual deve ser maior que zero."),
+    tanque_cheio: z.boolean().optional().default(true),
     valor_total: z.number().positive("Valor total deve ser maior que zero.")
-}).refine(data => {
-    // Tolerância de 5 centavos para arredondamentos de bomba
-    const calculado = data.litros * data.valor_litro;
-    const diff = Math.abs(data.valor_total - calculado);
-    return diff <= 0.05;
-}, {
-    message: "O valor total (litros * valor_litro) não confere. Possível fraude nos valores.",
-    path: ["valor_total"]
 });
 
 // Schema Alimentacao
@@ -86,4 +81,65 @@ const DespesaSchema = z.discriminatedUnion("tipo", [
     outrosSchema
 ]);
 
-export { DespesaSchema };
+const DateUpdateFlexible = z.preprocess((arg) => {
+    if (!arg) return arg;
+    if (arg instanceof Date) return arg;
+    if (typeof arg === 'string') {
+        const parsed = DateHelper.parseFlexibleDate(arg);
+        return parsed || arg;
+    }
+    return arg;
+}, z.date({
+    invalid_type_error: "Formato de data inválido. Use ISO (YYYY-MM-DD) ou formato BR (DD/MM/YYYY)."
+})).refine(data => data <= new Date(Date.now() + 10 * 60 * 1000), {
+    message: "A data da despesa não pode estar no futuro."
+});
+
+const DespesaUpdateSchema = z.object({
+    valor_total: z.number().positive("Valor total deve ser maior que zero.").optional(),
+    data: DateUpdateFlexible.optional(),
+    local: z.string().optional(),
+    numero_nota: z.string().trim().max(80).optional(),
+    descricao: z.string().optional(),
+    litros: z.number().positive("Litros devem ser maiores que zero.").optional(),
+    valor_litro: z.number().positive("Valor por litro deve ser maior que zero.").optional(),
+    tipo_combustivel: z.enum(["DIESEL_S10", "DIESEL_S500", "GASOLINA", "ETANOL", "ARLA_32", "OUTRO"]).optional(),
+    km_atual: z.number().positive("KM atual deve ser maior que zero.").optional(),
+    tanque_cheio: z.boolean().optional(),
+    tipo_refeicao: z.string().optional(),
+    oficina_nome: z.string().optional(),
+    praca_nome: z.string().optional(),
+    pago_pelo_motorista: z.boolean().optional(),
+    motivo_edicao: z.string().trim().max(500).optional(),
+});
+
+const DespesaAuditoriaSchema = z.object({
+    status_auditoria: z.enum(["pendente", "aprovada", "reprovada"], {
+        errorMap: () => ({ message: "Status de auditoria deve ser 'pendente', 'aprovada' ou 'reprovada'." })
+    }),
+    motivo_reprovacao: z.string().trim().max(500).optional().default(""),
+}).refine((data) => {
+    if (data.status_auditoria === 'reprovada') {
+        return Boolean(data.motivo_reprovacao && data.motivo_reprovacao.trim().length >= 3);
+    }
+    return true;
+}, {
+    message: "Informe o motivo da reprovação (mínimo 3 caracteres).",
+    path: ["motivo_reprovacao"],
+});
+
+const DespesaAuditoriaLoteSchema = z.object({
+    ids: z.array(z.string().uuid('UUID de despesa inválido.')).min(1, 'Informe ao menos uma despesa.').max(200),
+    status_auditoria: z.enum(["pendente", "aprovada", "reprovada"]),
+    motivo_reprovacao: z.string().trim().max(500).optional().default(""),
+}).refine((data) => {
+    if (data.status_auditoria === 'reprovada') {
+        return Boolean(data.motivo_reprovacao && data.motivo_reprovacao.trim().length >= 3);
+    }
+    return true;
+}, {
+    message: "Informe o motivo da reprovação (mínimo 3 caracteres).",
+    path: ["motivo_reprovacao"],
+});
+
+export { DespesaSchema, DespesaUpdateSchema, DespesaAuditoriaSchema, DespesaAuditoriaLoteSchema };

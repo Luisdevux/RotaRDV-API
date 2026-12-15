@@ -33,6 +33,11 @@ const despesaSchema = new mongoose.Schema({
         type: String,
         default: ""
     },
+    numero_nota: {
+        type: String,
+        default: "",
+        trim: true
+    },
     descricao: {
         type: String,
         default: ""
@@ -40,6 +45,35 @@ const despesaSchema = new mongoose.Schema({
     foto_anexo: {
         type: String,
         default: ""
+    },
+    pago_pelo_motorista: {
+        type: Boolean,
+        default: false
+    },
+    status_auditoria: {
+        type: String,
+        enum: ["pendente", "aprovada", "reprovada"],
+        default: "pendente",
+        index: true
+    },
+    auditoria: {
+        avaliado_por: {
+            type: mongoose.Schema.Types.ObjectId,
+            ref: "usuarios",
+            default: null
+        },
+        avaliado_por_nome: {
+            type: String,
+            default: ""
+        },
+        avaliado_em: {
+            type: Date,
+            default: null
+        },
+        motivo_reprovacao: {
+            type: String,
+            default: ""
+        }
     }
 }, {
     timestamps: true,

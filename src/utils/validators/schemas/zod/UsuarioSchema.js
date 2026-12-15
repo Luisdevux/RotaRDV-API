@@ -45,6 +45,8 @@ const usuarioBaseFields = {
         })
         .optional()
         .nullable(),
+    rg: z.string().trim().optional(),
+    matricula: z.string().trim().optional(),
     telefone: z.string().optional(),
     status: z.enum(['ativo', 'inativo']).optional(),
     isAdmin: z.boolean().optional(),
@@ -61,7 +63,8 @@ const usuarioBaseFields = {
           nome: z.string().optional(),
           cargo: z.string().optional(),
     }).optional(),
-    veiculo_id: objectIdSchema.optional(),
+    veiculo_id: objectIdSchema.nullable().optional(),
+    veiculos_autorizados: z.array(objectIdSchema).optional(),
     googleId: z.string().optional(),
     authProvider: z.enum(['local', 'google']).optional(),
 };

@@ -1,0 +1,177 @@
+// src/utils/presets/rotasMetasBatistaPreset.js
+// Preset OPCIONAL de rotas e metas para operação de transporte rodoviário de combustíveis (Região Norte / Centro-Oeste).
+// Nunca é carregado automaticamente nem embutido na lógica de negócio — só é utilizado mediante importação explícita pelo administrador.
+
+const PRESETS_ROTAS_METAS = {
+    combustiveis_norte_co: {
+        codigo: 'combustiveis_norte_co',
+        nome: 'Combustíveis — Corredor RO / MT / MS (7 e 9 Eixos)',
+        descricao: 'Tabela de referência com rotas intermunicipais, usinas (UPs) e metas esperadas por configuração de eixos (7 e 9 eixos) e regime de carga (C/C, V/C, V/V, CITY).',
+        versao_tabela: 'Preset v1.0',
+        rotas: [
+            {
+                origem_cidade: 'Porto Velho',
+                origem_estado: 'RO',
+                unidade_produtora: 'FS Sorriso',
+                destino_cidade: 'Porto Velho',
+                destino_estado: 'RO',
+                regime_carga: 'V/C',
+                km_padrao: 2560,
+                metas_por_eixo: [
+                    { codigo_eixo: '7_EIXOS', meta_km_l: 2.05 },
+                    { codigo_eixo: '9_EIXOS', meta_km_l: 1.85 },
+                ],
+                observacoes: 'Corredor BR-364 / BR-163 carregamento etanol',
+            },
+            {
+                origem_cidade: 'Porto Velho',
+                origem_estado: 'RO',
+                unidade_produtora: 'Inpasa Sinop',
+                destino_cidade: 'Porto Velho',
+                destino_estado: 'RO',
+                regime_carga: 'V/C',
+                km_padrao: 2720,
+                metas_por_eixo: [
+                    { codigo_eixo: '7_EIXOS', meta_km_l: 2.05 },
+                    { codigo_eixo: '9_EIXOS', meta_km_l: 1.85 },
+                ],
+                observacoes: 'Corredor Sinop etanol anidro/hidratado',
+            },
+            {
+                origem_cidade: 'Porto Velho',
+                origem_estado: 'RO',
+                unidade_produtora: 'FS Lucas do Rio Verde',
+                destino_cidade: 'Vilhena',
+                destino_estado: 'RO',
+                regime_carga: 'V/C',
+                km_padrao: 1620,
+                metas_por_eixo: [
+                    { codigo_eixo: '7_EIXOS', meta_km_l: 2.10 },
+                    { codigo_eixo: '9_EIXOS', meta_km_l: 1.90 },
+                ],
+            },
+            {
+                origem_cidade: 'Porto Velho',
+                origem_estado: 'RO',
+                unidade_produtora: '',
+                destino_cidade: 'Vilhena',
+                destino_estado: 'RO',
+                regime_carga: 'C/C',
+                km_padrao: 705,
+                metas_por_eixo: [
+                    { codigo_eixo: '7_EIXOS', meta_km_l: 1.90 },
+                    { codigo_eixo: '9_EIXOS', meta_km_l: 1.72 },
+                ],
+            },
+            {
+                origem_cidade: 'Porto Velho',
+                origem_estado: 'RO',
+                unidade_produtora: '',
+                destino_cidade: 'Ji-Paraná',
+                destino_estado: 'RO',
+                regime_carga: 'V/C',
+                km_padrao: 375,
+                metas_por_eixo: [
+                    { codigo_eixo: '7_EIXOS', meta_km_l: 2.10 },
+                    { codigo_eixo: '9_EIXOS', meta_km_l: 1.90 },
+                ],
+            },
+            {
+                origem_cidade: 'Porto Velho',
+                origem_estado: 'RO',
+                unidade_produtora: '',
+                destino_cidade: 'Cacoal',
+                destino_estado: 'RO',
+                regime_carga: 'V/C',
+                km_padrao: 480,
+                metas_por_eixo: [
+                    { codigo_eixo: '7_EIXOS', meta_km_l: 2.08 },
+                    { codigo_eixo: '9_EIXOS', meta_km_l: 1.88 },
+                ],
+            },
+            {
+                origem_cidade: 'Porto Velho',
+                origem_estado: 'RO',
+                unidade_produtora: '',
+                destino_cidade: 'Ariquemes',
+                destino_estado: 'RO',
+                regime_carga: 'V/C',
+                km_padrao: 205,
+                metas_por_eixo: [
+                    { codigo_eixo: '7_EIXOS', meta_km_l: 2.12 },
+                    { codigo_eixo: '9_EIXOS', meta_km_l: 1.92 },
+                ],
+            },
+            {
+                origem_cidade: 'Vilhena',
+                origem_estado: 'RO',
+                unidade_produtora: 'FS Sorriso',
+                destino_cidade: 'Vilhena',
+                destino_estado: 'RO',
+                regime_carga: 'V/C',
+                km_padrao: 1160,
+                metas_por_eixo: [
+                    { codigo_eixo: '7_EIXOS', meta_km_l: 2.12 },
+                    { codigo_eixo: '9_EIXOS', meta_km_l: 1.92 },
+                ],
+            },
+            {
+                origem_cidade: 'Vilhena',
+                origem_estado: 'RO',
+                unidade_produtora: '',
+                destino_cidade: 'Cuiabá',
+                destino_estado: 'MT',
+                regime_carga: 'V/C',
+                km_padrao: 740,
+                metas_por_eixo: [
+                    { codigo_eixo: '7_EIXOS', meta_km_l: 2.15 },
+                    { codigo_eixo: '9_EIXOS', meta_km_l: 1.95 },
+                ],
+            },
+            {
+                origem_cidade: 'Cuiabá',
+                origem_estado: 'MT',
+                unidade_produtora: '',
+                destino_cidade: 'Rondonópolis',
+                destino_estado: 'MT',
+                regime_carga: 'V/C',
+                km_padrao: 215,
+                metas_por_eixo: [
+                    { codigo_eixo: '7_EIXOS', meta_km_l: 2.10 },
+                    { codigo_eixo: '9_EIXOS', meta_km_l: 1.90 },
+                ],
+            },
+            {
+                origem_cidade: 'Rondonópolis',
+                origem_estado: 'MT',
+                unidade_produtora: 'Inpasa Dourados',
+                destino_cidade: 'Cuiabá',
+                destino_estado: 'MT',
+                regime_carga: 'C/C',
+                km_padrao: 1320,
+                metas_por_eixo: [
+                    { codigo_eixo: '7_EIXOS', meta_km_l: 1.95 },
+                    { codigo_eixo: '9_EIXOS', meta_km_l: 1.78 },
+                ],
+            },
+            {
+                origem_cidade: 'Vilhena',
+                origem_estado: 'RO',
+                origem_local: 'Base Distribuição',
+                unidade_produtora: '',
+                destino_cidade: 'Vilhena',
+                destino_estado: 'RO',
+                destino_local: 'Posto Urbano',
+                regime_carga: 'CITY',
+                km_padrao: 45,
+                metas_por_eixo: [
+                    { codigo_eixo: '7_EIXOS', meta_km_l: 1.75 },
+                    { codigo_eixo: '9_EIXOS', meta_km_l: 1.60 },
+                ],
+                observacoes: 'Entrega urbana (City Marketing)',
+            },
+        ],
+    },
+};
+
+export default PRESETS_ROTAS_METAS;

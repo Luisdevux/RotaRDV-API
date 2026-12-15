@@ -1,16 +1,46 @@
 // src/services/SyncService.js
 
+import crypto from 'crypto';
 import mongoose from 'mongoose';
 import Viagem from '../models/Viagem.js';
 import Despesa from '../models/Despesa.js';
 import Usuario from '../models/Usuario.js';
 import Veiculo from '../models/Veiculo.js';
-import { DateHelper } from '../utils/helpers/index.js';
+import Empresa from '../models/Empresa.js';
+import RotaMeta from '../models/RotaMeta.js';
+import JornadaDiaria from '../models/JornadaDiaria.js';
+import FechamentoRdv from '../models/FechamentoRdv.js';
+import {
+    DateHelper,
+    resolverConfiguracoesEmpresa,
+    calcularCicloReferencia,
+} from '../utils/helpers/index.js';
+import MediaMetaService from './MediaMetaService.js';
 import ViagemDomainValidator from '../utils/validators/domain/ViagemDomainValidator.js';
 import DespesaDomainValidator from '../utils/validators/domain/DespesaDomainValidator.js';
+import { JornadaDiariaUpsertSchema } from '../utils/validators/schemas/zod/JornadaSchema.js';
 
 class SyncService {
-    async pushSync(usuarioRef, viagens, despesas) {
+    async _obterVeiculosDisponiveis(usuarioLogado, configEmpresa) {
+        const veiculoPadrao = usuarioLogado.veiculo_id && typeof usuarioLogado.veiculo_id === 'object'
+            ? usuarioLogado.veiculo_id
+            : null;
+        if (!usuarioLogado.empresa_id) {
+            return veiculoPadrao ? [veiculoPadrao] : [];
+        }
+        if (configEmpresa?.combustivel?.permitir_motorista_trocar_veiculo === false) {
+            return veiculoPadrao ? [veiculoPadrao] : [];
+        }
+        const filtro = { empresa_id: usuarioLogado.empresa_id, status: 'ativo' };
+        const autorizados = (usuarioLogado.veiculos_autorizados || []).map((v) => String(v));
+        if (autorizados.length > 0) {
+            const ids = Array.from(new Set([...autorizados, ...(veiculoPadrao?._id ? [String(veiculoPadrao._id)] : [])]));
+            filtro._id = { $in: ids };
+        }
+        return await Veiculo.find(filtro).sort({ numero_frota: 1, placa: 1 }).lean();
+    }
+
+    async pushSync(usuarioRef, viagens, despesas, jornadas = []) {
         const userId = usuarioRef._id || usuarioRef;
         const usuarioLogado = await Usuario.findById(userId).populate('veiculo_id');
 
@@ -19,6 +49,8 @@ class SyncService {
             viagensDeleted: 0,
             despesasUpserted: 0,
             despesasDeleted: 0,
+            jornadasUpserted: 0,
+            jornadasDeleted: 0,
             rejeitados: []
         };
 
@@ -27,11 +59,12 @@ class SyncService {
         }
 
         const veiculoDoc = usuarioLogado.veiculo_id;
+        const configEmpresa = await resolverConfiguracoesEmpresa(usuarioLogado.empresa_id, Empresa);
 
         // Mapa de viagens do motorista para validação contextual de despesas e integridade relacional
         const mapaViagens = new Map();
         const viagensDoMotorista = await Viagem.find({ usuario_id: usuarioLogado._id })
-            .populate('veiculo_id', 'modelo placa capacidade_tanque capacidade_arla combustivel_preferencial')
+            .populate('veiculo_id', 'modelo placa numero_frota configuracao_eixos quantidade_eixos capacidade_carga_m3 capacidade_tanque capacidade_arla combustivel_preferencial')
             .lean();
         for (const v of viagensDoMotorista) {
             mapaViagens.set(String(v._id), v);
@@ -139,6 +172,30 @@ class SyncService {
                         continue;
                     }
 
+                    // Se motorista informou veículo diferente do padrão na abertura, valida pertencimento à empresa e permissão de troca
+                    let veiculoResolvido = veiculoDoc;
+                    if (!veiculoResolvido || String(veiculoResolvido._id) !== String(v.veiculo_id)) {
+                        veiculoResolvido = mongoose.Types.ObjectId.isValid(v.veiculo_id)
+                            ? await Veiculo.findById(v.veiculo_id).lean()
+                            : null;
+                    }
+                    if (!viagemExistente && veiculoResolvido && veiculoDoc && String(veiculoResolvido._id) !== String(veiculoDoc._id)) {
+                        const mesmaEmpresa = !usuarioLogado.empresa_id || !veiculoResolvido.empresa_id ||
+                            String(veiculoResolvido.empresa_id) === String(usuarioLogado.empresa_id);
+                        const permiteTroca = configEmpresa?.combustivel?.permitir_motorista_trocar_veiculo !== false;
+                        const autorizados = (usuarioLogado.veiculos_autorizados || []).map((id) => String(id));
+                        const autorizadoNoPool = autorizados.length === 0 || autorizados.includes(String(veiculoResolvido._id));
+                        if (!mesmaEmpresa || !permiteTroca || !autorizadoNoPool || veiculoResolvido.status === 'inativo') {
+                            results.rejeitados.push({
+                                id: v._id,
+                                tipo: 'VIAGEM',
+                                motivo: 'Você não tem permissão para iniciar viagem com este veículo.',
+                                campo: 'veiculo_id'
+                            });
+                            continue;
+                        }
+                    }
+
                     v.usuario_id = usuarioLogado._id;
                     if (usuarioLogado.empresa_id && !v.empresa_id) {
                         v.empresa_id = usuarioLogado.empresa_id;
@@ -148,40 +205,68 @@ class SyncService {
                     if (!v.usuario_snapshot) {
                         v.usuario_snapshot = viagemExistente?.usuario_snapshot || {
                             nome: usuarioLogado.nome,
-                            email: usuarioLogado.email
+                            email: usuarioLogado.email,
+                            rg: usuarioLogado.rg || '',
+                            cpf: usuarioLogado.cpf || '',
+                            matricula: usuarioLogado.matricula || '',
                         };
                     }
 
                     // Autopreenche snapshot do caminhão caso não venha no payload
-                    let veiculoResolvido = veiculoDoc;
                     if (!v.veiculo_snapshot) {
                         if (viagemExistente?.veiculo_snapshot) {
                             v.veiculo_snapshot = viagemExistente.veiculo_snapshot;
-                        } else {
-                            if (!veiculoResolvido || String(veiculoResolvido._id) !== String(v.veiculo_id)) {
-                                veiculoResolvido = mongoose.Types.ObjectId.isValid(v.veiculo_id)
-                                    ? await Veiculo.findById(v.veiculo_id).lean()
-                                    : null;
-                            }
-                            if (veiculoResolvido) {
-                                v.veiculo_snapshot = {
-                                    placa: veiculoResolvido.placa,
-                                    modelo: veiculoResolvido.modelo,
-                                    reboque: {
-                                        modelo: veiculoResolvido.reboque?.modelo || '',
-                                        placas: veiculoResolvido.reboque?.placas || []
-                                    }
-                                };
-                            }
+                        } else if (veiculoResolvido) {
+                            v.veiculo_snapshot = {
+                                placa: veiculoResolvido.placa,
+                                modelo: veiculoResolvido.modelo,
+                                numero_frota: veiculoResolvido.numero_frota || '',
+                                configuracao_eixos: veiculoResolvido.configuracao_eixos || '',
+                                quantidade_eixos: veiculoResolvido.quantidade_eixos ?? null,
+                                capacidade_carga_m3: veiculoResolvido.capacidade_carga_m3 ?? null,
+                                reboque: {
+                                    modelo: veiculoResolvido.reboque?.modelo || '',
+                                    placas: veiculoResolvido.reboque?.placas || []
+                                }
+                            };
                         }
                     }
 
-                    // Converte datas da viagem para BSON Date com suporte a formatos flexíveis
+                    if (!v.local_km_anterior && veiculoResolvido?.ultimo_local_abastecimento) {
+                        v.local_km_anterior = veiculoResolvido.ultimo_local_abastecimento;
+                    }
+
+                    // Nunca confia em meta_snapshot enviada pelo cliente mobile (evita fraude no ranking de média)
+                    delete v.meta_snapshot;
+
+                    // Resolve e congela snapshot de meta na criação (sempre server-side no escopo da empresa/matriz)
+                    if (!viagemExistente && v.empresa_id) {
+                        const metaResolvida = await MediaMetaService.resolverMetaParaViagem({
+                            empresaId: v.empresa_id,
+                            veiculo: veiculoResolvido || v.veiculo_snapshot,
+                            viagem: v,
+                            configEmpresa,
+                        });
+                        if (metaResolvida) {
+                            v.rota_meta_id = metaResolvida.rota_meta_id;
+                            v.meta_snapshot = metaResolvida.meta_snapshot;
+                        } else {
+                            delete v.rota_meta_id;
+                        }
+                    }
+
+                    // Converte datas da viagem e de trechos para BSON Date com suporte a formatos flexíveis
                     if (v.data_inicio) {
                         v.data_inicio = DateHelper.parseFlexibleDate(v.data_inicio) || new Date(v.data_inicio);
                     }
                     if (v.data_fim) {
                         v.data_fim = DateHelper.parseFlexibleDate(v.data_fim) || null;
+                    }
+                    if (Array.isArray(v.trechos)) {
+                        v.trechos = v.trechos.map((t) => ({
+                            ...t,
+                            data: t?.data ? (DateHelper.parseFlexibleDate(t.data) || new Date(t.data)) : null,
+                        }));
                     }
 
                     const viagemCreatedAt = DateHelper.parseFlexibleDate(v.createdAt) || v.data_inicio || new Date();
@@ -189,7 +274,7 @@ class SyncService {
                     delete v.is_deleted;
                     v.updatedAt = new Date();
 
-                    // Separa estritamente os campos imutáveis de abertura/snapshot ($setOnInsert) dos campos de fechamento ($set)
+                    // Separa estritamente os campos imutáveis de abertura/snapshot ($setOnInsert) dos campos de fechamento/andamento ($set)
                     const camposFechamento = {
                         status: v.status || 'em_andamento',
                         updatedAt: v.updatedAt,
@@ -197,6 +282,7 @@ class SyncService {
                     if (v.km_final !== undefined) camposFechamento.km_final = v.km_final;
                     if (v.data_fim !== undefined) camposFechamento.data_fim = v.data_fim;
                     if (v.descricao !== undefined) camposFechamento.descricao = v.descricao;
+                    if (Array.isArray(v.trechos)) camposFechamento.trechos = v.trechos;
 
                     const camposImutaveisCriacao = {
                         origem: v.origem,
@@ -209,8 +295,16 @@ class SyncService {
                         usuario_snapshot: v.usuario_snapshot,
                         createdAt: viagemCreatedAt,
                     };
-                    if (v.empresa_id !== undefined) {
-                        camposImutaveisCriacao.empresa_id = v.empresa_id;
+                    if (v.empresa_id !== undefined) camposImutaveisCriacao.empresa_id = v.empresa_id;
+                    if (v.ponto_intermediario !== undefined) camposImutaveisCriacao.ponto_intermediario = v.ponto_intermediario;
+                    if (v.regime_carga !== undefined) camposImutaveisCriacao.regime_carga = v.regime_carga;
+                    if (v.capacidade_utilizada !== undefined) camposImutaveisCriacao.capacidade_utilizada = v.capacidade_utilizada;
+                    if (v.unidade_carga !== undefined) camposImutaveisCriacao.unidade_carga = v.unidade_carga;
+                    if (v.local_km_anterior !== undefined) camposImutaveisCriacao.local_km_anterior = v.local_km_anterior;
+                    if (v.rota_meta_id !== undefined) camposImutaveisCriacao.rota_meta_id = v.rota_meta_id;
+                    if (v.meta_snapshot !== undefined) camposImutaveisCriacao.meta_snapshot = v.meta_snapshot;
+                    if (v.valor_adiantamento !== undefined) {
+                        camposImutaveisCriacao.valor_adiantamento = Math.max(0, Number(v.valor_adiantamento) || 0);
                     }
 
                     bulkViagens.push({
@@ -290,8 +384,12 @@ class SyncService {
                     continue;
                 }
 
-                // 2.2 Validação unificada de invariantes de domínio da despesa contra a viagem
-                const validacaoDespesa = DespesaDomainValidator.validar(d, viagemVinculada);
+                // 2.2 Validação unificada de invariantes de domínio da despesa contra a viagem e políticas da empresa
+                const validacaoDespesa = DespesaDomainValidator.validar(d, viagemVinculada, {
+                    toleranciaBombaReais: configEmpresa?.combustivel?.tolerancia_bomba_reais ?? 0.10,
+                    exigirNumeroNota: Boolean(configEmpresa?.combustivel?.exigir_numero_nota_abastecimento),
+                    exigirComprovante: false, // foto pode subir imediatamente após o push no ciclo de sync offline
+                });
                 if (!validacaoDespesa.valido) {
                     results.rejeitados.push({
                         id: d._id,
@@ -303,6 +401,9 @@ class SyncService {
                 }
 
                 delete d.is_deleted;
+                // Segurança: motorista nunca pode autoaprovar despesas via sync offline
+                d.status_auditoria = 'pendente';
+                delete d.auditoria;
 
                 // Protege contra sobrescrever uma foto_anexo já enviada caso o sync venha sem a URL
                 if (!d.foto_anexo) {
@@ -317,6 +418,15 @@ class SyncService {
                 d.createdAt = DateHelper.parseFlexibleDate(d.createdAt) || d.data || new Date();
 
                 d.updatedAt = new Date();
+
+                if (d.tipo === 'ABASTECIMENTO' && d.local && String(d.local).trim()) {
+                    const targetVId = viagemVinculada.veiculo_id?._id || viagemVinculada.veiculo_id;
+                    if (targetVId && mongoose.Types.ObjectId.isValid(targetVId)) {
+                        await Veiculo.findByIdAndUpdate(targetVId, {
+                            ultimo_local_abastecimento: String(d.local).trim(),
+                        }).catch(() => {});
+                    }
+                }
 
                 // Despesas são imutáveis após o lançamento (motoristas não possuem permissão de edição).
                 // O $setOnInsert garante a inserção inicial e impede qualquer alteração indevida de dados já persistidos.
@@ -340,6 +450,137 @@ class SyncService {
             }
         }
 
+        // 3. Processamento e validação de Jornadas Diárias (RDV Legal — Doc 62)
+        if (Array.isArray(jornadas) && jornadas.length > 0) {
+            const diaInicioCiclo = configEmpresa?.rdv?.dia_inicio_ciclo || 21;
+
+            for (const j of jornadas) {
+                try {
+                    if (j.usuario_id && String(j.usuario_id) !== String(usuarioLogado._id)) {
+                        results.rejeitados.push({
+                            id: j._id,
+                            tipo: 'JORNADA',
+                            motivo: 'Esta jornada pertence a outro motorista e não pode ser sincronizada nesta sessão.',
+                            campo: 'usuario_id',
+                        });
+                        continue;
+                    }
+
+                    if (!j.data_referencia || !/^\d{4}-\d{2}-\d{2}$/.test(String(j.data_referencia))) {
+                        results.rejeitados.push({
+                            id: j._id,
+                            tipo: 'JORNADA',
+                            motivo: 'data_referencia inválida (esperado YYYY-MM-DD).',
+                            campo: 'data_referencia',
+                        });
+                        continue;
+                    }
+
+                    const { ciclo_referencia: ciclo } = calcularCicloReferencia(
+                        String(j.data_referencia),
+                        diaInicioCiclo
+                    );
+
+                    const fechamentoTrava = await FechamentoRdv.findOne({
+                        usuario_id: usuarioLogado._id,
+                        ciclo_referencia: ciclo,
+                        status: { $in: ['assinado_motorista', 'fechado'] },
+                    }).lean();
+
+                    if (fechamentoTrava) {
+                        results.rejeitados.push({
+                            id: j._id,
+                            tipo: 'JORNADA',
+                            motivo: `O ciclo RDV ${ciclo} já está assinado/fechado e bloqueado contra alterações.`,
+                            campo: 'ciclo_referencia',
+                        });
+                        continue;
+                    }
+
+                    if (j.is_deleted) {
+                        const del = await JornadaDiaria.deleteOne({
+                            usuario_id: usuarioLogado._id,
+                            $or: [{ _id: j._id }, { data_referencia: j.data_referencia }],
+                        });
+                        results.jornadasDeleted += del.deletedCount || 0;
+                        continue;
+                    }
+
+                    const parsedJornada = JornadaDiariaUpsertSchema.safeParse({
+                        ...j,
+                        usuario_id: String(usuarioLogado._id),
+                    });
+                    if (!parsedJornada.success) {
+                        const firstIssue = parsedJornada.error.issues?.[0];
+                        results.rejeitados.push({
+                            id: j._id,
+                            tipo: 'JORNADA',
+                            motivo: firstIssue?.message || 'Dados da jornada diária inválidos.',
+                            campo: firstIssue?.path?.join('.') || 'jornada',
+                        });
+                        continue;
+                    }
+                    const validJ = parsedJornada.data;
+
+                    const veiculoIdJ = validJ.veiculo_id && mongoose.Types.ObjectId.isValid(validJ.veiculo_id)
+                        ? validJ.veiculo_id
+                        : (veiculoDoc?._id || null);
+                    const veiculoSnapJ = j.veiculo_snapshot || (veiculoDoc
+                        ? {
+                            placa: veiculoDoc.placa || '',
+                            modelo: veiculoDoc.modelo || '',
+                            numero_frota: veiculoDoc.numero_frota || '',
+                            configuracao_eixos: veiculoDoc.configuracao_eixos || '',
+                            capacidade_carga_m3: veiculoDoc.capacidade_carga_m3 ?? null,
+                        }
+                        : undefined);
+
+                    const existente = await JornadaDiaria.findOne({
+                        usuario_id: usuarioLogado._id,
+                        data_referencia: validJ.data_referencia,
+                    });
+
+                    const payloadJ = {
+                        empresa_id: usuarioLogado.empresa_id || null,
+                        usuario_id: usuarioLogado._id,
+                        veiculo_id: veiculoIdJ,
+                        ...(veiculoSnapJ ? { veiculo_snapshot: veiculoSnapJ } : {}),
+                        viagem_id: validJ.viagem_id || null,
+                        data_referencia: validJ.data_referencia,
+                        ciclo_referencia: ciclo,
+                        tipo_dia: validJ.tipo_dia || 'TRABALHO',
+                        cidade_folga: validJ.cidade_folga || '',
+                        inicio_jornada: validJ.inicio_jornada,
+                        refeicao: validJ.refeicao,
+                        pernoite: validJ.pernoite,
+                        tempo_espera: validJ.tempo_espera || [],
+                        eventos: validJ.eventos || [],
+                        ocorrencias: (validJ.ocorrencias || []).map((oc) => ({
+                            ...oc,
+                            _id: oc._id || crypto.randomUUID(),
+                            data_hora: oc.data_hora ? new Date(oc.data_hora) : new Date(),
+                        })),
+                        observacoes: validJ.observacoes || '',
+                    };
+
+                    if (existente) {
+                        Object.assign(existente, payloadJ);
+                        await existente.save();
+                    } else {
+                        await JornadaDiaria.create({ _id: validJ._id || crypto.randomUUID(), ...payloadJ });
+                    }
+                    results.jornadasUpserted += 1;
+                } catch (err) {
+                    results.rejeitados.push({
+                        id: j._id,
+                        tipo: 'JORNADA',
+                        motivo: err.message || 'Erro ao sincronizar jornada diária.',
+                        campo: 'jornada',
+                    });
+                }
+            }
+        }
+
         return results;
     }
 
@@ -352,6 +593,11 @@ class SyncService {
                 viagens: [],
                 despesas: [],
                 veiculo: null,
+                veiculos_disponiveis: [],
+                configuracoes_empresa: null,
+                rotas_metas: [],
+                jornadas: [],
+                fechamentos_rdv: [],
                 viagens_ativas_ids: [],
                 despesas_ativas_ids: []
             };
@@ -380,11 +626,50 @@ class SyncService {
 
         const viagens = await Viagem.find(queryViagem).lean();
         const despesas = idsMotorista.length > 0 ? await Despesa.find(queryDespesa).lean() : [];
+        const queryJornada = { usuario_id: usuarioLogado._id };
+        if (updatedAfter) {
+            const dateLimit = DateHelper.parseFlexibleDate(updatedAfter);
+            if (dateLimit) {
+                queryJornada.updatedAt = { $gt: dateLimit };
+            }
+        }
+        const [jornadas, fechamentosRdv] = await Promise.all([
+            JornadaDiaria.find(queryJornada).sort({ data_referencia: -1 }).lean(),
+            FechamentoRdv.find({ usuario_id: usuarioLogado._id })
+                .select('-snapshot_canonico_json')
+                .sort({ ciclo_referencia: -1 })
+                .limit(12)
+                .lean(),
+        ]);
+        const configEmpresa = await resolverConfiguracoesEmpresa(usuarioLogado.empresa_id, Empresa);
+        const veiculosDisponiveis = await this._obterVeiculosDisponiveis(usuarioLogado, configEmpresa);
+
+        let rotasMetas = [];
+        if (usuarioLogado.empresa_id) {
+            const empresaDoc = await Empresa.findById(usuarioLogado.empresa_id)
+                .select('_id matriz_id herdar_configuracoes_matriz')
+                .lean();
+            const empresasBusca = [usuarioLogado.empresa_id];
+            if (empresaDoc?.matriz_id && empresaDoc.herdar_configuracoes_matriz !== false) {
+                empresasBusca.push(empresaDoc.matriz_id);
+            }
+            rotasMetas = await RotaMeta.find({
+                empresa_id: { $in: empresasBusca },
+                status: 'ativo',
+            })
+                .sort({ origem_cidade: 1, unidade_produtora: 1, destino_cidade: 1 })
+                .lean();
+        }
 
         return {
             viagens,
             despesas,
             veiculo: usuarioLogado.veiculo_id || null,
+            veiculos_disponiveis: veiculosDisponiveis,
+            configuracoes_empresa: configEmpresa,
+            rotas_metas: rotasMetas,
+            jornadas,
+            fechamentos_rdv: fechamentosRdv,
             viagens_ativas_ids: idsMotorista,
             despesas_ativas_ids: idsDespesasAtivas
         };

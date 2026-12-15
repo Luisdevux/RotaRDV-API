@@ -24,7 +24,12 @@ class SyncController {
         }
 
         const payload = await SyncPayloadSchema.parseAsync(req.body);
-        const data = await this.service.pushSync({ _id: req.user_id }, payload.viagens, payload.despesas);
+        const data = await this.service.pushSync(
+            { _id: req.user_id },
+            payload.viagens,
+            payload.despesas,
+            payload.jornadas
+        );
 
         return CommonResponse.success(
             res,

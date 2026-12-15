@@ -3,6 +3,7 @@
 import { z } from 'zod';
 import mongoose from 'mongoose';
 import AnalyticsService from '../services/AnalyticsService.js';
+import MediaMetaService from '../services/MediaMetaService.js';
 import { CommonResponse } from '../utils/helpers/index.js';
 
 const AnalyticsQuerySchema = z.object({
@@ -30,6 +31,7 @@ const AnalyticsQuerySchema = z.object({
 class AnalyticsController {
     constructor() {
         this.service = new AnalyticsService();
+        this.mediaMetaService = new MediaMetaService();
     }
 
     async dashboard(req, res) {
@@ -40,6 +42,16 @@ class AnalyticsController {
 
     async saas(req, res) {
         const data = await this.service.obterVisaoSaas(req);
+        return CommonResponse.success(res, data);
+    }
+
+    async mediaRanking(req, res) {
+        const data = await this.mediaMetaService.obterMediaRanking(req);
+        return CommonResponse.success(res, data);
+    }
+
+    async mediaMensal(req, res) {
+        const data = await this.mediaMetaService.obterMediaMensalMotorista(req);
         return CommonResponse.success(res, data);
     }
 }

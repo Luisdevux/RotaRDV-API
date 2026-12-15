@@ -5,7 +5,9 @@ import {
     ensurePermission,
     DateHelper,
     EmailHelper,
-    ValidationHelper
+    ValidationHelper,
+    mergeDeepConfig,
+    resolverConfiguracoesEmpresa,
 } from '../utils/helpers/index.js';
 import AuthHelper from '../utils/AuthHelper.js';
 import EmpresaRepository from '../repositories/EmpresaRepository.js';
@@ -13,6 +15,7 @@ import UsuarioRepository from '../repositories/UsuarioRepository.js';
 import VeiculoRepository from '../repositories/VeiculoRepository.js';
 import ViagemRepository from '../repositories/ViagemRepository.js';
 import UploadService from './UploadService.js';
+import AuditService from './AuditService.js';
 import '../models/Despesa.js';
 
 class EmpresaService {
@@ -30,7 +33,6 @@ class EmpresaService {
      */
     _garantirAcessoEmpresa(usuarioLogado, empresa, { allowMotoristaRead = false, field = 'Empresa', customMessage = 'Você não tem permissão para acessar os dados desta empresa.' } = {}) {
         const empresaId = String(empresa._id);
-        const isSuperAdmin = usuarioLogado?.role === 'superAdmin';
         const userEmpresaId = usuarioLogado?.empresa_id ? String(usuarioLogado.empresa_id) : null;
         const empresaAdminId = empresa.admin_id ? String(empresa.admin_id._id || empresa.admin_id) : null;
         const empresaMatrizId = empresa.matriz_id ? String(empresa.matriz_id._id || empresa.matriz_id) : null;
@@ -202,7 +204,28 @@ class EmpresaService {
             delete parsedData.admin_id;
         }
 
+        // Mescla profunda de configuracoes para permitir atualização parcial sem perder demais parâmetros
+        const atualizouConfig = Boolean(parsedData.configuracoes || parsedData.herdar_configuracoes_matriz !== undefined);
+        const configAntes = empresaExistente.toObject ? empresaExistente.toObject({ getters: false }).configuracoes : empresaExistente.configuracoes;
+        if (parsedData.configuracoes) {
+            const baseConfig = await resolverConfiguracoesEmpresa(empresaExistente, this.repository.modelEmpresa);
+            parsedData.configuracoes = mergeDeepConfig(baseConfig, parsedData.configuracoes);
+        }
+
         const empresaAtualizada = await this.repository.atualizar(id, parsedData);
+
+        if (atualizouConfig) {
+            await AuditService.registrar({
+                empresaId: id,
+                ator: usuarioLogado,
+                acao: 'CONFIG_EMPRESA_ATUALIZADA',
+                entidade: 'Empresa',
+                entidadeId: id,
+                antes: configAntes,
+                depois: empresaAtualizada.toObject ? empresaAtualizada.toObject({ getters: false }).configuracoes : empresaAtualizada.configuracoes,
+                req,
+            });
+        }
 
         // Se atualizou o admin_id, atualiza o usuário correspondente
         if (parsedData.admin_id) {
@@ -214,6 +237,25 @@ class EmpresaService {
         }
 
         return empresaAtualizada;
+    }
+
+    async obterConfiguracoes(id, req) {
+        const usuarioLogado = await this.usuarioRepository.buscarPorID(req.user_id);
+        const empresa = await ValidationHelper.ensureExists(await this.repository.buscarPorID(id), 'Empresa');
+
+        this._garantirAcessoEmpresa(usuarioLogado, empresa, {
+            allowMotoristaRead: true,
+            field: 'Configurações da Empresa',
+            customMessage: 'Você não tem permissão para consultar as configurações desta empresa.',
+        });
+
+        const efetivas = await resolverConfiguracoesEmpresa(empresa, this.repository.modelEmpresa);
+        return {
+            empresa_id: empresa._id,
+            herdar_configuracoes_matriz: Boolean(empresa.herdar_configuracoes_matriz),
+            matriz_id: empresa.matriz_id || null,
+            configuracoes: efetivas,
+        };
     }
 
     async atualizarStatus(id, parsedData, req) {
@@ -322,6 +364,9 @@ class EmpresaService {
                 veiculo_id: dadosMotorista.veiculo_id || usuarioExistente.veiculo_id,
                 email_verificado: true,
                 ...(dadosMotorista.cnh ? { cnh: dadosMotorista.cnh } : {}),
+                ...(dadosMotorista.rg ? { rg: dadosMotorista.rg } : {}),
+                ...(dadosMotorista.matricula ? { matricula: dadosMotorista.matricula } : {}),
+                ...(dadosMotorista.veiculos_autorizados ? { veiculos_autorizados: dadosMotorista.veiculos_autorizados } : {}),
                 ...(dadosMotorista.telefone ? { telefone: dadosMotorista.telefone } : {})
             });
         } else {
@@ -340,6 +385,8 @@ class EmpresaService {
                 email: dadosMotorista.email.toLowerCase().trim(),
                 cpf: dadosMotorista.cpf,
                 cnh: dadosMotorista.cnh,
+                rg: dadosMotorista.rg || '',
+                matricula: dadosMotorista.matricula || '',
                 telefone: dadosMotorista.telefone || '',
                 senha: senhaHasheada,
                 authProvider: 'local',
@@ -352,7 +399,8 @@ class EmpresaService {
                     nome: empresa.nome_empresa,
                     cargo: dadosMotorista.cargo || 'Motorista'
                 },
-                veiculo_id: dadosMotorista.veiculo_id || null
+                veiculo_id: dadosMotorista.veiculo_id || null,
+                veiculos_autorizados: dadosMotorista.veiculos_autorizados || []
             };
 
             motoristaFinal = await this.usuarioRepository.criar(novoUsuarioData);

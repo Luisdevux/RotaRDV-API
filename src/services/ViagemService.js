@@ -5,12 +5,15 @@ import {
     CustomError,
     HttpStatusCodes,
     ensurePermission,
-    ValidationHelper
+    ValidationHelper,
+    resolverConfiguracoesEmpresa,
 } from '../utils/helpers/index.js';
 import UsuarioRepository from '../repositories/UsuarioRepository.js';
 import ViagemRepository from '../repositories/ViagemRepository.js';
 import VeiculoRepository from '../repositories/VeiculoRepository.js';
 import EmpresaRepository from '../repositories/EmpresaRepository.js';
+import AuditService from './AuditService.js';
+import MediaMetaService from './MediaMetaService.js';
 import ViagemDomainValidator from '../utils/validators/domain/ViagemDomainValidator.js';
 import '../models/Despesa.js';
 
@@ -37,6 +40,13 @@ class ViagemService {
                 total_litros: 0,
                 total_litros_arla: 0,
                 media_consumo: 0 // km/l (apenas combustível do motor, sem Arla 32)
+            },
+            acerto: {
+                valor_adiantamento: Number(viagem?.valor_adiantamento) || 0,
+                total_pago_empresa: 0,
+                total_pago_motorista: 0,
+                saldo_acerto: 0, // positivo = empresa reembolsa motorista; negativo = motorista devolve troco
+                situacao: 'QUITADO',
             }
         };
 
@@ -48,6 +58,8 @@ class ViagemService {
                 resumo.por_categoria[res._id] = res.total;
                 resumo.total_geral += res.total;
             }
+            resumo.acerto.total_pago_motorista += Number(res.total_pago_motorista) || 0;
+            resumo.acerto.total_pago_empresa += Number(res.total_pago_empresa) || 0;
             if (res._id === 'ABASTECIMENTO') {
                 resumo.metricas.total_litros = res.litros_combustivel || 0;
                 resumo.metricas.total_litros_arla = res.litros_arla || 0;
@@ -84,6 +96,20 @@ class ViagemService {
             }
         }
 
+        resumo.acerto.total_pago_empresa = Number(resumo.acerto.total_pago_empresa.toFixed(2));
+        resumo.acerto.total_pago_motorista = Number(resumo.acerto.total_pago_motorista.toFixed(2));
+        resumo.acerto.saldo_acerto = Number(
+            (resumo.acerto.total_pago_motorista - resumo.acerto.valor_adiantamento).toFixed(2)
+        );
+        if (resumo.acerto.saldo_acerto > 0.005) {
+            resumo.acerto.situacao = 'REEMBOLSAR_MOTORISTA';
+        } else if (resumo.acerto.saldo_acerto < -0.005) {
+            resumo.acerto.situacao = 'DEVOLVER_EMPRESA';
+        } else {
+            resumo.acerto.situacao = 'QUITADO';
+            resumo.acerto.saldo_acerto = 0;
+        }
+
         return resumo;
     }
 
@@ -91,8 +117,8 @@ class ViagemService {
         const Despesa = mongoose.model('despesas');
         const Viagem = mongoose.model('viagens');
 
-        // Se não passarem o doc da viagem, buscamos os dados básicos de KM
-        const viagem = viagemDoc || await Viagem.findById(viagemId).select('km_inicial km_final');
+        // Se não passarem o doc da viagem, buscamos os dados básicos de KM e adiantamento
+        const viagem = viagemDoc || await Viagem.findById(viagemId).select('km_inicial km_final valor_adiantamento');
         const matchIds = [String(viagemId)];
         if (mongoose.Types.ObjectId.isValid(viagemId) && String(new mongoose.Types.ObjectId(viagemId)) === String(viagemId)) {
             matchIds.push(new mongoose.Types.ObjectId(viagemId));
@@ -104,6 +130,29 @@ class ViagemService {
                 $group: {
                     _id: '$tipo',
                     total: { $sum: '$valor_total' },
+                    total_pago_motorista: {
+                        $sum: {
+                            $cond: [
+                                {
+                                    $and: [
+                                        { $eq: ['$pago_pelo_motorista', true] },
+                                        { $ne: ['$status_auditoria', 'reprovada'] }
+                                    ]
+                                },
+                                { $ifNull: ['$valor_total', 0] },
+                                0
+                            ]
+                        }
+                    },
+                    total_pago_empresa: {
+                        $sum: {
+                            $cond: [
+                                { $ne: ['$pago_pelo_motorista', true] },
+                                { $ifNull: ['$valor_total', 0] },
+                                0
+                            ]
+                        }
+                    },
                     litros_combustivel: {
                         $sum: {
                             $cond: [
@@ -185,6 +234,29 @@ class ViagemService {
                         tipo: '$tipo',
                     },
                     total: { $sum: '$valor_total' },
+                    total_pago_motorista: {
+                        $sum: {
+                            $cond: [
+                                {
+                                    $and: [
+                                        { $eq: ['$pago_pelo_motorista', true] },
+                                        { $ne: ['$status_auditoria', 'reprovada'] }
+                                    ]
+                                },
+                                { $ifNull: ['$valor_total', 0] },
+                                0
+                            ]
+                        }
+                    },
+                    total_pago_empresa: {
+                        $sum: {
+                            $cond: [
+                                { $ne: ['$pago_pelo_motorista', true] },
+                                { $ifNull: ['$valor_total', 0] },
+                                0
+                            ]
+                        }
+                    },
                     litros_combustivel: {
                         $sum: {
                             $cond: [
@@ -247,6 +319,8 @@ class ViagemService {
             agrupadoPorViagem.get(vId).push({
                 _id: item._id.tipo,
                 total: item.total,
+                total_pago_motorista: item.total_pago_motorista,
+                total_pago_empresa: item.total_pago_empresa,
                 litros_combustivel: item.litros_combustivel,
                 litros_arla: item.litros_arla,
                 max_km_combustivel: item.max_km_combustivel,
@@ -360,7 +434,9 @@ class ViagemService {
             try {
                 await ValidationHelper.validarAcessoEmpresaAdmin(this.empresaRepository, usuarioLogado, targetEmpresaId);
                 isAdminDestaEmpresa = true;
-            } catch (_) {}
+            } catch {
+                isAdminDestaEmpresa = false;
+            }
         }
 
         ensurePermission({
@@ -417,26 +493,99 @@ class ViagemService {
             });
         }
 
-        // Snapshot do veículo
+        // Snapshot do veículo e validação de troca de veículo por motorista
         const veiculo = await this.veiculoRepository.buscarPorID(parsedData.veiculo_id);
+        const motorista = await this.usuarioRepository.buscarPorID(parsedData.usuario_id);
+        const empresaFinalId = parsedData.empresa_id || motorista.empresa_id || veiculo.empresa_id || null;
+
+        if (usuarioLogado?.role === 'motorista') {
+            if (veiculo.status === 'inativo') {
+                throw new CustomError({
+                    statusCode: HttpStatusCodes.BAD_REQUEST.code,
+                    errorType: 'businessRuleError',
+                    field: 'veiculo_id',
+                    customMessage: 'Não é possível iniciar viagem com um veículo inativo.',
+                });
+            }
+            const veiculoPadraoId = motorista.veiculo_id?._id || motorista.veiculo_id;
+            const trocouVeiculo = veiculoPadraoId && String(veiculoPadraoId) !== String(veiculo._id);
+            if (trocouVeiculo) {
+                if (empresaFinalId && veiculo.empresa_id && String(veiculo.empresa_id) !== String(empresaFinalId)) {
+                    throw new CustomError({
+                        statusCode: HttpStatusCodes.FORBIDDEN.code,
+                        errorType: 'permissionError',
+                        field: 'veiculo_id',
+                        customMessage: 'O veículo selecionado não pertence à sua empresa.',
+                    });
+                }
+                const configEmpresa = await resolverConfiguracoesEmpresa(
+                    empresaFinalId,
+                    this.empresaRepository.modelEmpresa
+                );
+                const permiteTroca = configEmpresa?.combustivel?.permitir_motorista_trocar_veiculo !== false;
+                const listaAutorizados = (motorista.veiculos_autorizados || []).map((v) => String(v));
+                const autorizadoNoPool = listaAutorizados.length === 0 || listaAutorizados.includes(String(veiculo._id));
+
+                if (!permiteTroca || !autorizadoNoPool) {
+                    throw new CustomError({
+                        statusCode: HttpStatusCodes.FORBIDDEN.code,
+                        errorType: 'permissionError',
+                        field: 'veiculo_id',
+                        customMessage: 'Você não tem permissão para iniciar viagem com este veículo.',
+                    });
+                }
+            }
+        }
+
         parsedData.veiculo_snapshot = {
             placa: veiculo.placa,
             modelo: veiculo.modelo,
+            numero_frota: veiculo.numero_frota || '',
+            configuracao_eixos: veiculo.configuracao_eixos || '',
+            quantidade_eixos: veiculo.quantidade_eixos ?? null,
+            capacidade_carga_m3: veiculo.capacidade_carga_m3 ?? null,
             reboque: {
                 modelo: veiculo.reboque?.modelo,
                 placas: veiculo.reboque?.placas
             }
         };
 
+        // Preenche automaticamente local do último abastecimento do veículo caso não informado
+        if (!parsedData.local_km_anterior && veiculo.ultimo_local_abastecimento) {
+            parsedData.local_km_anterior = veiculo.ultimo_local_abastecimento;
+        }
+
         // Snapshot do motorista (Usuário)
-        const motorista = await this.usuarioRepository.buscarPorID(parsedData.usuario_id);
         parsedData.usuario_snapshot = {
             nome: motorista.nome,
-            email: motorista.email
+            email: motorista.email,
+            rg: motorista.rg || '',
+            cpf: motorista.cpf || '',
+            matricula: motorista.matricula || '',
         };
 
         // Associação automática com a empresa do motorista ou do veículo
-        parsedData.empresa_id = parsedData.empresa_id || motorista.empresa_id || veiculo.empresa_id || null;
+        parsedData.empresa_id = empresaFinalId;
+
+        // Motoristas nunca podem injetar meta_snapshot manual (evita adulteração de ranking de média)
+        if (usuarioLogado?.role === 'motorista') {
+            delete parsedData.meta_snapshot;
+        }
+
+        // Resolve e congela snapshot de meta oficial (RotaMeta ou regra geral da empresa)
+        if (!parsedData.meta_snapshot && empresaFinalId) {
+            const metaResolvida = await MediaMetaService.resolverMetaParaViagem({
+                empresaId: empresaFinalId,
+                veiculo,
+                viagem: parsedData,
+            });
+            if (metaResolvida) {
+                parsedData.rota_meta_id = metaResolvida.rota_meta_id;
+                parsedData.meta_snapshot = metaResolvida.meta_snapshot;
+            } else if (usuarioLogado?.role === 'motorista') {
+                delete parsedData.rota_meta_id;
+            }
+        }
 
         const data = await this.repository.criar(parsedData);
 
@@ -514,6 +663,13 @@ class ViagemService {
                 'empresa_id',
                 'veiculo_snapshot',
                 'usuario_snapshot',
+                'meta_snapshot',
+                'rota_meta_id',
+                'valor_adiantamento',
+                'ponto_intermediario',
+                'regime_carga',
+                'capacidade_utilizada',
+                'unidade_carga',
             ];
             const corpoBruto = req?.body || {};
             const campoProibido = camposImutaveisMotorista.find(
@@ -557,6 +713,19 @@ class ViagemService {
             if (!parsedData.data_fim) {
                 parsedData.data_fim = new Date();
             }
+
+            // Se a viagem ainda não possui meta_snapshot congelada, tenta resolver no fechamento
+            if (!viagemOriginal.meta_snapshot?.meta_km_l && !parsedData.meta_snapshot && viagemOriginal.empresa_id) {
+                const metaResolvida = await MediaMetaService.resolverMetaParaViagem({
+                    empresaId: viagemOriginal.empresa_id,
+                    veiculo: viagemOriginal.veiculo_snapshot,
+                    viagem: viagemParaValidar,
+                });
+                if (metaResolvida) {
+                    parsedData.rota_meta_id = metaResolvida.rota_meta_id;
+                    parsedData.meta_snapshot = metaResolvida.meta_snapshot;
+                }
+            }
         }
 
         if (parsedData.status === 'cancelada') {
@@ -565,7 +734,21 @@ class ViagemService {
             }
         }
 
+        const antesViagem = viagemOriginal.toObject ? viagemOriginal.toObject({ getters: false }) : viagemOriginal;
         const data = await this.repository.atualizar(id, parsedData);
+
+        if (temPrivilegioGestao) {
+            await AuditService.registrar({
+                empresaId: viagemOriginal.empresa_id,
+                ator: usuarioLogado,
+                acao: 'VIAGEM_EDITADA',
+                entidade: 'Viagem',
+                entidadeId: id,
+                antes: antesViagem,
+                depois: data?.toObject ? data.toObject({ getters: false }) : data,
+                req,
+            });
+        }
 
         if (data && data.status === 'concluída' && data.km_final) {
             const veiculoId = data.veiculo_id?._id || data.veiculo_id || viagemOriginal?.veiculo_id?._id || viagemOriginal?.veiculo_id;
@@ -604,8 +787,21 @@ class ViagemService {
             customMessage: 'Apenas administradores podem deletar viagens.',
         });
 
+        const antesDelecao = viagem.toObject ? viagem.toObject({ getters: false }) : viagem;
         await mongoose.model('despesas').deleteMany({ viagem_id: id });
         const data = await this.repository.deletar(id);
+
+        await AuditService.registrar({
+            empresaId: viagem.empresa_id,
+            ator: usuarioLogado,
+            acao: 'VIAGEM_DELETADA',
+            entidade: 'Viagem',
+            entidadeId: id,
+            antes: antesDelecao,
+            depois: null,
+            req,
+        });
+
         return data;
     }
 }

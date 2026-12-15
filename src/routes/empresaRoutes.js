@@ -23,6 +23,7 @@ router
     .get('/empresas/:id/veiculos', AuthMiddleware, asyncWrapper(empresaController.listarVeiculos.bind(empresaController)))
     .get('/empresas/:id/viagens', AuthMiddleware, asyncWrapper(empresaController.listarViagens.bind(empresaController)))
     .get('/empresas/:id/dashboard', AuthMiddleware, asyncWrapper(empresaController.obterDashboard.bind(empresaController)))
+    .get('/empresas/:id/configuracoes', AuthMiddleware, asyncWrapper(empresaController.obterConfiguracoes.bind(empresaController)))
     .post('/empresas/:id/motoristas', AuthMiddleware, asyncWrapper(empresaController.cadastrarMotorista.bind(empresaController)))
     .post('/empresas/:id/motoristas/vincular', AuthMiddleware, asyncWrapper(empresaController.vincularMotorista.bind(empresaController)))
     .delete('/empresas/:id/motoristas/:motoristaId', AuthMiddleware, asyncWrapper(empresaController.desvincularMotorista.bind(empresaController)))
