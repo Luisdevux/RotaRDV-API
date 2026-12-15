@@ -20,6 +20,10 @@ const despesaAbastecimentoSchema = new mongoose.Schema({
     km_atual: {
         type: Number,
         required: [true, "A quilometragem atual é obrigatória!"]
+    },
+    tanque_cheio: {
+        type: Boolean,
+        default: true
     }
 }, { _id: false }); // _id é gerado automaticamente, mas ele herdará o do documento base
 

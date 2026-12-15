@@ -33,6 +33,7 @@ const empresaSchemas = {
             _id: { type: "string", example: "674fa21d79969d2172e78799" },
             nome_empresa: { type: "string", example: "Transportadora Rota Brasil" },
             cnpj: { type: "string", description: "CNPJ numérico ou alfanumérico", example: "12.345.678/0001-90" },
+            inscricao_estadual: { type: "string", example: "0000000043677-1" },
             email: { type: "string", example: "contato@rotabrasil.com.br" },
             telefone: { type: "string", example: "(11) 98765-4321" },
             endereco: {
@@ -150,9 +151,90 @@ const empresaSchemas = {
                 }
             },
             admin_id: { type: "string", example: "674fa21d79969d2172e78788" },
-            foto_logo: { type: "string", example: "https://rota-rdv.web.fslab.dev/logos/rotabrasil.png" }
+            foto_logo: { type: "string", example: "https://rota-rdv.web.fslab.dev/logos/rotabrasil.png" },
+            inscricao_estadual: { type: "string", example: "0000000043677-1" },
+            herdar_configuracoes_matriz: { type: "boolean", example: false },
+            configuracoes: { $ref: "#/components/schemas/EmpresaConfiguracoes" }
         },
-        description: "Schema para atualização de dados da empresa"
+        description: "Schema para atualização de dados e configurações operacionais da empresa"
+    },
+
+    EmpresaConfiguracoes: {
+        type: "object",
+        properties: {
+            timezone: { type: "string", example: "America/Porto_Velho" },
+            rdv: {
+                type: "object",
+                properties: {
+                    dia_inicio_ciclo: { type: "integer", minimum: 1, maximum: 28, example: 21 },
+                    refeicao_minima_minutos: { type: "integer", example: 60 },
+                    interjornada_minima_minutos: { type: "integer", example: 660 },
+                    max_direcao_continua_minutos: { type: "integer", example: 330 },
+                    intervalo_direcao_minutos: { type: "integer", example: 30 },
+                    max_dias_sem_folga: { type: "integer", example: 7 },
+                    velocidade_pista_seca_kmh: { type: "integer", example: 80 },
+                    velocidade_pista_molhada_kmh: { type: "integer", example: 60 },
+                    telefone_emergencia: { type: "string" },
+                    setor_emissor: { type: "string" },
+                    revisao_documento: { type: "string" }
+                }
+            },
+            combustivel: {
+                type: "object",
+                properties: {
+                    tolerancia_bomba_reais: { type: "number", example: 0.1 },
+                    casas_decimais_valor_litro: { type: "integer", enum: [2, 3, 4], example: 4 },
+                    exigir_numero_nota_abastecimento: { type: "boolean", example: false },
+                    exigir_comprovante_abastecimento: { type: "boolean", example: false },
+                    permitir_motorista_trocar_veiculo: { type: "boolean", example: true },
+                    configuracoes_eixos: {
+                        type: "array",
+                        items: {
+                            type: "object",
+                            properties: {
+                                codigo: { type: "string", example: "9_EIXOS" },
+                                label: { type: "string", example: "9 Eixos" },
+                                eixos: { type: "integer", example: 9 }
+                            }
+                        }
+                    },
+                    metas_gerais_por_regime: {
+                        type: "array",
+                        items: {
+                            type: "object",
+                            properties: {
+                                codigo_eixo: { type: "string", example: "9_EIXOS" },
+                                regime_carga: { type: "string", enum: ["C/C", "V/C", "V/V", "CITY", "OUTRO"] },
+                                meta_km_l: { type: "number", example: 1.85 }
+                            }
+                        }
+                    }
+                }
+            },
+            rastreamento: {
+                type: "object",
+                description: "Parâmetros de geolocalização em segundo plano e tolerâncias da auditoria automática de rotas",
+                properties: {
+                    ativo: { type: "boolean", example: true },
+                    intervalo_segundos: { type: "integer", minimum: 15, maximum: 600, example: 60 },
+                    distancia_minima_metros: { type: "integer", minimum: 50, maximum: 5000, example: 250 },
+                    precisao_maxima_metros: { type: "integer", minimum: 10, maximum: 500, example: 100 },
+                    tolerancia_desvio_km_percentual: { type: "number", minimum: 1, maximum: 100, example: 15 },
+                    velocidade_alerta_kmh: { type: "number", minimum: 30, maximum: 140, example: 85 },
+                    tempo_minimo_parada_minutos: { type: "integer", minimum: 5, maximum: 180, example: 15 }
+                }
+            }
+        }
+    },
+
+    EmpresaConfiguracoesResponse: {
+        type: "object",
+        properties: {
+            empresa_id: { type: "string" },
+            herdar_configuracoes_matriz: { type: "boolean" },
+            matriz_id: { type: "string", nullable: true },
+            configuracoes: { $ref: "#/components/schemas/EmpresaConfiguracoes" }
+        }
     },
 
     EmpresaStatusAtualizacao: {

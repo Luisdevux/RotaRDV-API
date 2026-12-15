@@ -172,7 +172,7 @@ describe('Rotas de Despesas (despesaRoutes)', () => {
                     tipo_combustivel: 'DIESEL_S10',
                     km_atual: 20450, // Maior que km_inicial (20000)
                     data: new Date(),
-                    local: 'Posto Ipiranga Rodoanel',
+                    local: 'Posto Rodoanel',
                 });
 
             expect(res.status).toBe(201);

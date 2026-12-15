@@ -76,6 +76,22 @@ class UsuarioFilterBuild {
         return this;
     }
 
+    comRg(rg) {
+        if (rg && String(rg).trim()) {
+            const escaped = String(rg).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+            this.filtros.rg = { $regex: escaped, $options: 'i' };
+        }
+        return this;
+    }
+
+    comMatricula(matricula) {
+        if (matricula && String(matricula).trim()) {
+            const escaped = String(matricula).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+            this.filtros.matricula = { $regex: escaped, $options: 'i' };
+        }
+        return this;
+    }
+
     comVeiculoId(veiculoId) {
         if (veiculoId && mongoose.isValidObjectId(veiculoId)) {
             this.filtros.veiculo_id = veiculoId;
@@ -94,7 +110,9 @@ class UsuarioFilterBuild {
     }
 
     comEmpresaId(empresaId) {
-        if (empresaId && mongoose.isValidObjectId(empresaId)) {
+        if (Array.isArray(empresaId)) {
+            this.filtros.empresa_id = { $in: empresaId };
+        } else if (empresaId && mongoose.isValidObjectId(empresaId)) {
             this.filtros.empresa_id = empresaId;
         }
         return this;
@@ -123,6 +141,8 @@ class UsuarioFilterBuild {
                 { nome: regex },
                 { email: regex },
                 { telefone: regex },
+                { rg: regex },
+                { matricula: regex },
                 { 'empresa.cargo': regex },
             ];
             if (digits.length >= 2) {

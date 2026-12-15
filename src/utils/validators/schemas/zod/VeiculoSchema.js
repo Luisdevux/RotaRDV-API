@@ -9,6 +9,13 @@ const baseVeiculoFields = {
     placa: z.string()
         .nonempty('Campo placa é obrigatório.')
         .regex(/^[A-Za-z]{3}-?\d[A-Za-z0-9]\d{2}$/, 'Placa deve seguir o formato ABC-1234 ou ABC1D23.'),
+    numero_frota: z.string().trim().max(30).optional(),
+    configuracao_eixos: z.string().trim().max(40).optional(),
+    quantidade_eixos: z.coerce.number().int().min(2).max(20).nullable().optional(),
+    capacidade_carga_m3: z.coerce.number().min(0).nullable().optional(),
+    capacidade_carga_litros: z.coerce.number().min(0).nullable().optional(),
+    capacidade_carga_kg: z.coerce.number().min(0).nullable().optional(),
+    ultimo_local_abastecimento: z.string().trim().optional(),
     combustivel_preferencial: z.enum([
         'DIESEL_S10',
         'DIESEL_S500',

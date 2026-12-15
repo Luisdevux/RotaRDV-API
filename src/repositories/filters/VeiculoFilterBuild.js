@@ -59,9 +59,28 @@ class VeiculoFilterBuild {
         return this;
     }
 
+    comNumeroFrota(numeroFrota) {
+        if (numeroFrota && String(numeroFrota).trim()) {
+            const escaped = String(numeroFrota).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+            this.filtros.numero_frota = { $regex: escaped, $options: 'i' };
+        }
+        return this;
+    }
+
+    comConfiguracaoEixos(configuracaoEixos) {
+        if (configuracaoEixos && String(configuracaoEixos).trim()) {
+            this.filtros.configuracao_eixos = String(configuracaoEixos).trim();
+        }
+        return this;
+    }
+
     comEmpresaId(empresa_id) {
         if (empresa_id) {
-            this.filtros.empresa_id = empresa_id;
+            if (Array.isArray(empresa_id)) {
+                this.filtros.empresa_id = { $in: empresa_id };
+            } else {
+                this.filtros.empresa_id = empresa_id;
+            }
         }
         return this;
     }
@@ -72,6 +91,8 @@ class VeiculoFilterBuild {
             const regex = { $regex: escaped, $options: 'i' };
             this.filtros.$or = [
                 { placa: regex },
+                { numero_frota: regex },
+                { configuracao_eixos: regex },
                 { modelo: regex },
                 { combustivel_preferencial: regex },
                 { 'reboque.modelo': regex },

@@ -160,5 +160,50 @@ describe('Domain Validators (src/test/utils/domainValidators)', () => {
             expect(res.valido).toBe(false);
             expect(res.campo).toBe('km_atual');
         });
+
+        it('deve respeitar toleranciaBombaReais, exigirNumeroNota, exigirComprovante e monotonicidade de KM configuráveis', () => {
+            const viagem = criarViagem({ km_inicial: 30000, km_final: 32000 });
+
+            // Exige numero_nota quando configurado
+            const semNota = DespesaDomainValidator.validar(
+                criarDespesa('ABASTECIMENTO', { km_atual: 30500, litros: 100, valor_litro: 6.53, valor_total: 653 }),
+                viagem,
+                { exigirNumeroNota: true }
+            );
+            expect(semNota.valido).toBe(false);
+            expect(semNota.campo).toBe('numero_nota');
+
+            // Exige foto apenas para ABASTECIMENTO quando exigirComprovante=true
+            const semFotoAbast = DespesaDomainValidator.validar(
+                criarDespesa('ABASTECIMENTO', { km_atual: 30500, numero_nota: 'NF-1', litros: 100, valor_litro: 6.53, valor_total: 653 }),
+                viagem,
+                { exigirComprovante: true }
+            );
+            expect(semFotoAbast.valido).toBe(false);
+            expect(semFotoAbast.campo).toBe('foto_anexo');
+
+            const semFotoAlim = DespesaDomainValidator.validar(
+                criarDespesa('ALIMENTACAO', { valor_total: 45 }),
+                viagem,
+                { exigirComprovante: true }
+            );
+            expect(semFotoAlim.valido).toBe(true);
+
+            // Tolerância configurável da bomba e monotonicidade
+            const toleranciaOk = DespesaDomainValidator.validar(
+                criarDespesa('ABASTECIMENTO', { km_atual: 31000, litros: 100, valor_litro: 6.50, valor_total: 650.45 }),
+                viagem,
+                { toleranciaBombaReais: 0.50, ultimoKmAbastecimento: 30800 }
+            );
+            expect(toleranciaOk.valido).toBe(true);
+
+            const kmRegressivo = DespesaDomainValidator.validar(
+                criarDespesa('ABASTECIMENTO', { km_atual: 30700, litros: 100, valor_litro: 6.50, valor_total: 650 }),
+                viagem,
+                { ultimoKmAbastecimento: 30800 }
+            );
+            expect(kmRegressivo.valido).toBe(false);
+            expect(kmRegressivo.campo).toBe('km_atual');
+        });
     });
 });

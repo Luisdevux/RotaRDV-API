@@ -4,7 +4,7 @@ skinparam defaultFontName Arial
 skinparam roundCorner 8
 skinparam shadowing false
 
-title **Diagrama de Atividades UML: Ciclo Operacional da Viagem Rodoviária (Abertura e Encerramento)**
+title **Diagrama de Atividades UML: Ciclo Operacional da Viagem Rodoviária (Abertura, Rastreamento GPS e Encerramento) — v2.1**
 
 |#E8F8F5|Motorista (App Mobile)|
 |#EBF5FB|API Gateway / Express|
@@ -15,12 +15,16 @@ title **Diagrama de Atividades UML: Ciclo Operacional da Viagem Rodoviária (Abe
 start
 :Seleciona "Iniciar Nova Viagem";
 :Informa Origem, Destino e Odômetro Inicial (KM);
-:Gera UUID v4 e salva no Isar localmente;
-:Dispara requisição de abertura (POST /viagens);
+:Gera UUID v4 e salva no Isar localmente (funciona offline);
+if (Empresa exige rastreamento GPS?) then (sim)
+  :Inicia rastreamento em segundo plano\n(Foreground Service Android / Background Location iOS)\nsomente enquanto a viagem estiver 'em_andamento';
+else (não)
+endif
+:Envia a abertura ao backend quando houver rede\n(POST /viagens ou POST /sync/push em lote);
 
 |API Gateway / Express|
 :Recebe requisição HTTP;
-:Valida JWT Bearer (AuthMiddleware);
+:Valida JWT Bearer HS256 (AuthMiddleware) e sanitiza NoSQL;
 if (Token Válido?) then (sim)
   :Valida ViagemSchema via Zod;
   if (Payload Íntegro?) then (sim)
@@ -47,7 +51,9 @@ if (Token Válido?) then (sim)
           :Gerar usuario_snapshot { nome, email };
         fork again
           :Capturar dados do veículo e implemento;
-          :Gerar veiculo_snapshot { placa, modelo, reboque };
+          :Gerar veiculo_snapshot { placa, modelo, reboque, eixos };
+        fork again
+          :Vincular rota/meta de consumo (km/l) quando cadastrada;
         end fork
         :Montar documento imutável da viagem;
         |MongoDB Database|
@@ -56,7 +62,7 @@ if (Token Válido?) then (sim)
         :Retorna HTTP 201 Created;
         |Motorista (App Mobile)|
         :Atualiza status local para 'sincronizado';
-        :Exibe tela de Cockpit de Viagem Ativa;
+        :Exibe tela da Viagem Ativa (com indicador discreto de GPS);
       else (não)
         |API Gateway / Express|
         :Retorna HTTP 400 Bad Request;
@@ -81,11 +87,17 @@ else (não)
 endif
 
 |Motorista (App Mobile)|
-:Executa percurso da rota rodoviária;
-:Lança despesas de trânsito (abastecimento, pedágio, etc.);
+:Executa o percurso da rota rodoviária;
+fork
+  :Lança despesas de trânsito (abastecimento, pedágio, etc.);
+fork again
+  :Pontos GPS gravados localmente no Isar\n(intervalo e distância mínima definidos pela empresa);
+  :Pontos enviados em lotes no /sync/push (pontos_gps);
+end fork
 :Chega ao destino final;
 :Toca em "Encerrar Viagem" e informa Odômetro Final (KM);
-:Envia requisição (PATCH /viagens/:id com km_final e status 'concluída');
+:Interrompe o rastreamento GPS em segundo plano;
+:Envia encerramento (PATCH /viagens/:id ou /sync/push);
 
 |API Gateway / Express|
 :Recebe requisição de atualização de status;
@@ -96,8 +108,7 @@ endif
 if (km_final > viagem.km_inicial?) then (sim)
   :Disparar cálculo dinâmico de Resumo Financeiro;
   :Executa Despesa.aggregate (match por viagem_id e group por tipo);
-  |ViagemService (Regras de Domínio)|
-  :Calcular km_total rodado, consumo medio km/l e custo medio por km;
+  :Calcular km_total rodado, consumo médio km/l e custo médio por km;
   :Seta status = 'concluída' e data_fim = new Date();
   |MongoDB Database|
   :Atualiza documento da viagem no MongoDB;
@@ -106,6 +117,11 @@ if (km_final > viagem.km_inicial?) then (sim)
   |Motorista (App Mobile)|
   :Atualiza Isar local para 'concluída';
   :Exibe Resumo Final (KMs rodados, Consumo Km/L e Balanço);
+  note right
+    O gestor pode abrir a Auditoria de Rota no Painel Web
+    (GET /viagens/:id/rastreamento): mapa do trajeto,
+    paradas, divergência de odômetro e despesas fora da rota.
+  end note
   stop
 else (não)
   |API Gateway / Express|

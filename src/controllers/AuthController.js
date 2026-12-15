@@ -50,11 +50,19 @@ class AuthController {
 
         let decoded;
         try {
-            decoded = await promisify(jwt.verify)(token, process.env.JWT_SECRET_ACCESS_TOKEN);
+            decoded = await promisify(jwt.verify)(
+                token,
+                process.env.JWT_SECRET_ACCESS_TOKEN,
+                { algorithms: ['HS256'] }
+            );
         } catch (err) {
             if (err.name === 'TokenExpiredError') {
-                // Token expirado: decodificar sem verificar assinatura para pegar o ID
-                decoded = jwt.decode(token);
+                // Token expirado: verifica assinatura HS256 ignorando apenas expiração para revogar a sessão com segurança
+                decoded = await promisify(jwt.verify)(
+                    token,
+                    process.env.JWT_SECRET_ACCESS_TOKEN,
+                    { algorithms: ['HS256'], ignoreExpiration: true }
+                );
             } else {
                 throw new CustomError({
                     statusCode: HttpStatusCodes.INVALID_TOKEN.code,
@@ -97,7 +105,11 @@ class AuthController {
 
         let decoded;
         try {
-            decoded = await promisify(jwt.verify)(token, process.env.JWT_SECRET_REFRESH_TOKEN);
+            decoded = await promisify(jwt.verify)(
+                token,
+                process.env.JWT_SECRET_REFRESH_TOKEN,
+                { algorithms: ['HS256'] }
+            );
         } catch (err) {
             if (err.name === 'TokenExpiredError') {
                 throw new CustomError({

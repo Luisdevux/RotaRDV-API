@@ -1,10 +1,10 @@
 # Plano de Teste: Autenticação e Sessão (Auth)
 
-Esta documentação detalha os testes de integração de endpoints e testes unitários de serviços implementados para o módulo de **Autenticação, Gestão de Tokens JWT e Segurança de Acesso**.
+Esta documentação detalha os testes de integração de endpoints e testes unitários de serviços implementados para o módulo de **Autenticação, Gestão de Tokens JWT, Verificação de E-mail e Segurança de Acesso**.
 
 Arquivos correspondentes:
-- **Rotas:** [`src/test/routes/authRoutes.test.js`](../../src/test/routes/authRoutes.test.js)
-- **Serviço:** [`src/test/services/AuthService.test.js`](../../src/test/services/AuthService.test.js)
+- **Rotas:** [`src/test/routes/authRoutes.test.js`](../../src/test/routes/authRoutes.test.js) (16 testes)
+- **Serviço:** [`src/test/services/AuthService.test.js`](../../src/test/services/AuthService.test.js) (12 testes)
 
 ---
 
@@ -12,13 +12,12 @@ Arquivos correspondentes:
 
 | Cenário / Funcionalidade | Comportamento Esperado | Verificações (Execução) | Critérios de Aceite |
 | :--- | :--- | :--- | :--- |
-| **Login com Credenciais Válidas** | Realiza login, gera Access Token (30m) e emite Refresh Token (30d). | Requisição `POST /login` enviando payload com `{ email, senha }` corretos de usuário ativo. | Retorna HTTP `200` com objeto `data.tokens` contendo `accessToken` e `refreshToken`, além dos dados do usuário logado. |
-| **Persistência de Refresh Token** | Armazena o Refresh Token emitido na base de dados (`refreshtoken`) para rastreamento de sessão. | Chamada a `service.login()` e verificação no banco via `Usuario.findById()`. | Usuário no MongoDB possui campo `refreshtoken` populado com o hash/token válido. |
-| **Bloqueio de Contas Inativas** | Impede acesso de usuários marcados como inativos pela administração. | Requisição `POST /login` ou chamada a `service.login()` com `status: 'inativo'`. | Retorna HTTP `403` / Lança `CustomError` (403, `forbidden`) informando que a conta está desativada. |
-| **Bloqueio de E-mail Não Verificado** | Impede login local de contas cujo e-mail ainda não passou pela verificação transacional. | Requisição `POST /login` ou chamada a `service.login()` com `email_verificado: false`. | Retorna HTTP `403` / Lança `CustomError` (403, `forbidden`) informando pendência de confirmação de e-mail. |
-| **Credenciais Inválidas (Senha)** | Rejeita autenticação com senha incorreta sem expor detalhes estruturais. | Requisição `POST /login` enviando senha divergente do hash gravado no banco. | Retorna HTTP `401` / Lança `CustomError` (401, `unauthorized`) informando credenciais inválidas. |
-| **Usuário Inexistente** | Rejeita autenticação de e-mail não cadastrado no banco. | Requisição `POST /login` com e-mail inexistente. | Retorna HTTP `401` / Lança `CustomError` (401, `unauthorized`) com mensagem genérica de credenciais. |
-| **Contas Google-Only** | Bloqueia tentativa de autenticação via senha em contas criadas exclusivamente pelo Google. | Requisição `POST /login` em conta com `authProvider: 'google'` e senha nula. | Retorna HTTP `401` / Lança `CustomError` (401, `googleOnly` / `unauthorized`) instruindo login via provedor Google. |
+| **Login com Credenciais Válidas** | Realiza login, gera Access Token (30m) e emite Refresh Token (30d), omitindo o hash da senha na resposta. | Requisição `POST /login` e chamada a `service.login()` enviando `{ email, senha }` corretos de usuário ativo com e-mail verificado. | Retorna HTTP `200` com `data.user` contendo `accessToken`, `refreshtoken` e `email`, com `senha` indefinida (`undefined`). |
+| **Bloqueio de Contas Inativas** | Impede acesso de usuários marcados como inativos pela administração. | Requisição `POST /login` e chamada a `service.login()` com `status: 'inativo'`. | Retorna HTTP `403` / Lança `CustomError` (403, `forbidden`, `field: 'Status'`) informando que a conta está desativada. |
+| **Bloqueio de E-mail Não Verificado** | Impede login local de contas cujo e-mail ainda não passou pela confirmação transacional. | Requisição `POST /login` e chamada a `service.login()` com `email_verificado: false`. | Retorna HTTP `403` / Lança `CustomError` (403, `forbidden`, `field: 'Email'`) informando pendência de verificação de e-mail. |
+| **Credenciais Inválidas (Senha)** | Rejeita autenticação com senha divergente sem expor detalhes estruturais. | Requisição `POST /login` e chamada a `service.login()` enviando senha incorreta. | Retorna HTTP `401` / Lança `CustomError` (401, `notFound`, `field: 'Senha'`). |
+| **Usuário Inexistente** | Rejeita autenticação de e-mail não cadastrado na base. | Requisição `POST /login` e chamada a `service.login()` com e-mail inexistente. | Retorna HTTP `401` / Lança `CustomError` (401, `notFound`, `field: 'Email'`). |
+| **Contas Google-Only** | Bloqueia tentativa de autenticação via senha em contas criadas exclusivamente via provedor Google. | Requisição `POST /login` e chamada a `service.login()` em conta com `authProvider: 'google'` e senha vazia. | Retorna HTTP `401` / Lança `CustomError` (401, `googleOnly`, `field: 'Senha'`) orientando login via Google. |
 
 ---
 
@@ -26,9 +25,9 @@ Arquivos correspondentes:
 
 | Cenário / Funcionalidade | Comportamento Esperado | Verificações (Execução) | Critérios de Aceite |
 | :--- | :--- | :--- | :--- |
-| **Renovação com Refresh Token Válido** | Emite novo Access Token sem exigir novas credenciais do usuário. | Requisição `POST /refresh` enviando `{ refresh_token }` legítimo e salvo no banco. | Retorna HTTP `200` com novo `accessToken` e o mesmo `refreshToken`. |
-| **Rejeição de Token Adulterado** | Rejeita tokens com assinatura JWT violada ou forjada. | Requisição `POST /refresh` ou chamada a `service.refresh()` com token inválido. | Retorna HTTP `401` / Lança `CustomError` (401, `invalidToken` / `unauthorized`). |
-| **Ausência de Refresh Token** | Rejeita requisição quando o campo `refresh_token` não for fornecido no payload. | Requisição `POST /refresh` com corpo vazio `{}`. | Retorna HTTP `400` com erro de validação. |
+| **Renovação com Refresh Token Válido** | Emite novo Access Token sem exigir novas credenciais quando o Refresh Token coincide com o salvo no banco. | Requisição `POST /refresh` enviando `{ refresh_token }` e chamada a `service.refresh()`. | Retorna HTTP `200` com novo `accesstoken` e o mesmo `refreshtoken`. |
+| **Rejeição de Token Adulterado** | Rejeita tokens com assinatura JWT forjada ou violada. | Requisição `POST /refresh` e chamada a `service.refresh()` com token adulterado. | Retorna HTTP `401` / Lança `CustomError` (401, `invalidToken`). |
+| **Ausência de Refresh Token** | Rejeita requisição quando `refresh_token` não for enviado no payload. | Requisição `POST /refresh` com corpo vazio `{}`. | Retorna HTTP `400` com erro de validação. |
 
 ---
 
@@ -36,16 +35,27 @@ Arquivos correspondentes:
 
 | Cenário / Funcionalidade | Comportamento Esperado | Verificações (Execução) | Critérios de Aceite |
 | :--- | :--- | :--- | :--- |
-| **Encerramento de Sessão e Revogação** | Revoga o Refresh Token no banco de dados e encerra a sessão ativa. | Requisição `POST /logout` enviando `{ access_token }` e chamada a `service.logout()`. | Retorna HTTP `200`. O campo `refreshtoken` do usuário no banco é setado para `null`. |
-| **Ausência de Token no Logout** | Rejeita tentativa de logout quando nenhum access token for enviado na requisição. | Requisição `POST /logout` com corpo vazio `{}`. | Retorna HTTP `400` com erro de token obrigatório. |
+| **Encerramento de Sessão e Revogação** | Revoga o Refresh Token no banco de dados e encerra a sessão ativa. | Requisição `POST /logout` enviando `{ access_token }` e chamada a `service.logout()`. | Retorna HTTP `200`. O campo `refreshtoken` do usuário no MongoDB passa a ser `null`. |
+| **Ausência de Token no Logout** | Rejeita tentativa de logout quando nenhum access token for enviado. | Requisição `POST /logout` com corpo vazio `{}`. | Retorna HTTP `400` com erro de token obrigatório. |
 
 ---
 
-### POST /recover (Recuperação de Senha)
+### GET /verificar-email (Confirmação de E-mail)
 
 | Cenário / Funcionalidade | Comportamento Esperado | Verificações (Execução) | Critérios de Aceite |
 | :--- | :--- | :--- | :--- |
-| **Prevenção contra Enumeração de Contas** | Responde com mensagem de sucesso neutra independentemente do e-mail existir na base, impedindo enumeração de usuários por atacantes. | Requisição `POST /recover` com e-mail qualquer não cadastrado. | Retorna HTTP `200` com mensagem padrão sobre instruções de recuperação enviadas por e-mail. |
+| **Confirmação com Token Válido** | Confirma o e-mail do usuário e devolve resposta de sucesso ao receber token válido e não expirado. | Requisição `GET /verificar-email?token=...` e chamada a `service.verificarEmail()`. | Rota retorna HTTP `200` com HTML contendo `"Sucesso"`; serviço marca `email_verificado: true` no banco. |
+| **Ausência de Token na Rota** | Rejeita requisição sem o parâmetro `token` na query string. | Requisição `GET /verificar-email` sem query params. | Retorna HTTP `400` indicando obrigatoriedade do token. |
+| **Token de Verificação Inexistente** | Impede confirmação quando o token informado não existe na base. | Chamada a `service.verificarEmail('token-inexistente-xyz')`. | Lança `CustomError` (404, `notFound`). |
+
+---
+
+### POST /recover e Redefinição de Senha (OWASP)
+
+| Cenário / Funcionalidade | Comportamento Esperado | Verificações (Execução) | Critérios de Aceite |
+| :--- | :--- | :--- | :--- |
+| **Prevenção contra Enumeração de Contas** | Responde com mensagem neutra independentemente do e-mail existir na base, evitando enumeração de contas. | Requisição `POST /recover` com e-mail não cadastrado. | Retorna HTTP `200` com mensagem padrão sobre envio do link de recuperação. |
+| **Revogação de Sessões ao Redefinir Senha** | Ao redefinir a senha via `atualizarSenhaToken()`, revoga imediatamente `refreshtoken` e `accesstoken` ativos (diretriz OWASP). | Chamada a `service.atualizarSenhaToken()` em usuário com sessões ativas, seguida de tentativa de `service.refresh()` com o token antigo. | `refreshtoken` e `accesstoken` passam a `null` no MongoDB e o refresh antigo falha com `CustomError` (401). |
 
 ---
 
@@ -53,5 +63,5 @@ Arquivos correspondentes:
 
 | Cenário / Funcionalidade | Comportamento Esperado | Verificações (Execução) | Critérios de Aceite |
 | :--- | :--- | :--- | :--- |
-| **Criação Atômica de Empresa e Admin Master** | Realiza o cadastro corporativo criando a entidade Empresa e o usuário Administrador Master com vínculo mútuo. | Requisição `POST /signup` enviando dados da transportadora e do administrador responsável. | Retorna HTTP `201` com `empresa` e `usuario` (role `admin`, `isAdmin: true`, `email_verificado: true`). `empresa.admin_id` aponta para o usuário e `usuario.empresa_id` aponta para a empresa. |
-| **Bloqueio por CNPJ Duplicado** | Impede o onboarding se o CNPJ já estiver cadastrado no sistema. | Tentativa de `POST /signup` com CNPJ já existente na base. | Retorna HTTP `400` com mensagem informando duplicidade de CNPJ. |
+| **Criação Atômica de Empresa e Admin Master** | Realiza o cadastro corporativo criando a entidade Empresa e o usuário Administrador Master com vínculo mútuo. | Requisição `POST /signup` enviando dados da transportadora e do administrador responsável. | Retorna HTTP `201` com `empresa` e `usuario` (`role: 'admin'`, `isAdmin: true`, `email_verificado: true`, sem `senha`). `empresa.admin_id` aponta para o usuário e `usuario.empresa_id` aponta para a empresa. |
+| **Bloqueio por CNPJ Duplicado** | Impede o onboarding quando o CNPJ já estiver cadastrado na base. | Tentativa de `POST /signup` com CNPJ já existente. | Retorna HTTP `400` com mensagem indicando duplicidade de CNPJ. |

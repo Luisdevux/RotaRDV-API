@@ -830,6 +830,23 @@ const empresaRoutes = {
                 500: commonResponses[500]()
             }
         }
+    },
+    "/empresas/{id}/configuracoes": {
+        get: {
+            tags: ["Empresas"],
+            summary: "Retorna as configurações operacionais efetivas da empresa (resolvendo herança da Matriz)",
+            description: "Devolve o bloco efetivo de configurações (fuso horário, parâmetros RDV/Lei 13.103, tolerância de bomba, casas decimais, exigência de nota/comprovante, configurações de eixos e metas gerais fallback). Disponível inclusive para motoristas da própria empresa.",
+            security: [{ bearerAuth: [] }],
+            parameters: [
+                { name: "id", in: "path", required: true, schema: { type: "string" }, description: "ID da empresa" }
+            ],
+            responses: {
+                200: commonResponses[200]("#/components/schemas/EmpresaConfiguracoesResponse"),
+                401: commonResponses[401](),
+                403: commonResponses[403](),
+                404: commonResponses[404]()
+            }
+        }
     }
 };
 

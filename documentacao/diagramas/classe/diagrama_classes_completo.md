@@ -1,123 +1,147 @@
-# Documentação e Catálogo de Diagramas de Classes - Sistema RotaRDV
+# Documentação e Catálogo de Diagramas de Classes - Sistema RotaRDV (v2.1)
 
-Este documento consolida a arquitetura estrutural e orientada a objetos de todo o ecossistema **RotaRDV** (`tcc-despesas-api` e `tcc-despesas-mobile`), com as especificações de cada classe, mapeamento de herança/discriminators e as instruções completas para conversão direta para arquivos vetoriais **SVG**.
+Este documento consolida a arquitetura estrutural e orientada a objetos da versão **v2.1** do ecossistema **RotaRDV** (`tcc-despesas-api`, `tcc-despesas-mobile` e `tcc-despesas-painel`), especificando as entidades de domínio, snapshots imutáveis, herança por discriminators, camadas da API Express 5.2, coleções e motores offline-first do aplicativo Flutter e instruções para exportação direta em **SVG**.
 
 ---
 
 ## 1. Organização dos Arquivos de Diagramas
 
-A estrutura de diagramas de classes e de engenharia de software encontra-se organizada nos seguintes arquivos e diretórios:
+A estrutura de diagramas de Engenharia de Software encontra-se organizada nos seguintes diretórios:
 
 ```text
 tcc-despesas-api/documentacao/diagramas/
+├── catalogo_completo_diagramas_uml.md         (Catálogo oficial dos diagramas UML v2.1)
 ├── casosdeuso/
-│   ├── diagrama_casos_de_uso.puml             (Casos de Uso em PlantUML)
-│   ├── diagrama_casos_de_uso.mmd              (Casos de Uso em Mermaid)
-│   └── especificacao_casos_de_uso.md          (Especificação formal completa de UC-01 a UC-12)
+│   ├── diagrama_casos_de_uso.puml             (Casos de Uso v2.1 em PlantUML - UC-01 a UC-20)
+│   ├── diagrama_casos_de_uso.mmd              (Casos de Uso v2.1 em Mermaid)
+│   └── especificacao_casos_de_uso.md          (Especificação formal de UC-01 a UC-20 + 34 RNs)
 ├── classe/
-│   ├── diagrama_classes_dominio.puml          (Classes de Domínio e Entidades em PlantUML)
-│   ├── diagrama_classes_dominio.mmd           (Classes de Domínio e Entidades em Mermaid)
-│   ├── diagrama_classes_arquitetura.puml      (Arquitetura em Camadas da API em PlantUML)
-│   ├── diagrama_classes_arquitetura.mmd       (Arquitetura em Camadas da API em Mermaid)
-│   ├── diagrama_classes_mobile.puml           (Arquitetura em Camadas do Mobile Flutter em PlantUML)
-│   ├── diagrama_classes_mobile.mmd            (Arquitetura em Camadas do Mobile Flutter em Mermaid)
-│   └── diagrama_classes_completo.md           (Este guia mestre de documentação)
+│   ├── diagrama_classes_dominio.puml          (Classes de Domínio v2.1 em PlantUML)
+│   ├── diagrama_classes_dominio.mmd           (Classes de Domínio v2.1 em Mermaid)
+│   ├── diagrama_classes_arquitetura.puml      (Arquitetura em Camadas da API v2.1 em PlantUML)
+│   ├── diagrama_classes_arquitetura.mmd       (Arquitetura em Camadas da API v2.1 em Mermaid)
+│   ├── diagrama_classes_mobile.puml           (Arquitetura Mobile Flutter v2.1 em PlantUML)
+│   ├── diagrama_classes_mobile.mmd            (Arquitetura Mobile Flutter v2.1 em Mermaid)
+│   ├── diagrama_classes_artigo.puml           (Versão congelada de referência do artigo publicado)
+│   └── diagrama_classes_completo.md           (Este guia mestre de documentação de classes)
 ├── componentes/
-│   ├── diagrama_componentes.puml              (Componentes em PlantUML)
-│   └── diagrama_componentes.mmd               (Componentes em Mermaid)
+│   ├── diagrama_componentes.puml / .mmd       (Componentes e Interfaces)
+├── containers/
+│   ├── diagrama_containers.puml / .mmd        (C4 Model Nível 2)
+│   └── README.md                              (Especificação técnica dos containers)
 ├── implantacao/
-│   ├── diagrama_implantacao.puml              (Implantação e Deploy em PlantUML)
-│   └── diagrama_implantacao.mmd               (Implantação e Deploy em Mermaid)
+│   ├── diagrama_implantacao.puml / .mmd       (Topologia Física e Cluster K3s/OCI)
 ├── sequencia/
-│   ├── sequencia_autenticacao_e_refresh.puml  (Sequência Auth & Refresh)
-│   ├── sequencia_ciclo_vida_viagem.puml       (Sequência Ciclo de Vida da Viagem)
-│   ├── sequencia_lancamento_despesa_e_upload.puml (Sequência Despesas & S3)
-│   └── sequencia_sincronizacao_offline_first.puml (Sequência Sync Offline-First)
+│   ├── sequencia_autenticacao_e_refresh.puml / .mmd
+│   ├── sequencia_ciclo_vida_viagem.puml / .mmd
+│   ├── sequencia_lancamento_despesa_e_upload.puml / .mmd
+│   └── sequencia_sincronizacao_offline_first.puml / .mmd
 └── atividades/
-    ├── atividade_abertura_e_encerramento_viagem.puml (Atividades da Viagem)
-    ├── atividade_fluxo_despesas_e_comprovantes.puml  (Atividades de Despesas)
-    └── atividade_motor_sincronizacao_offline.puml    (Atividades de Sincronização)
+    ├── atividade_abertura_e_encerramento_viagem.puml
+    ├── atividade_fluxo_despesas_e_comprovantes.puml
+    └── atividade_motor_sincronizacao_offline.puml
 ```
 
 ---
 
-## 2. Detalhamento do Diagrama de Classes de Domínio
+## 2. Detalhamento do Diagrama de Classes de Domínio (v2.1)
 
-### 2.1. Padrão de Snapshots Imutáveis
-O modelo de dados implementa o padrão de congelamento histórico para mitigar os riscos de auditoria caso dados cadastrais de motoristas, veículos ou transportadoras sofram alterações ou exclusões futuras:
-- **`UsuarioSnapshot`:** Armazena `{ nome, email }` do condutor no momento exato em que a viagem é iniciada.
-- **`VeiculoSnapshot`:** Armazena `{ placa, modelo, reboque: { modelo, placas } }` no momento da abertura da viagem.
+### 2.1. Multi-Tenancy, Políticas Corporativas e Herança Matriz → Filial
+- **`Empresa`:** Armazena dados cadastrais (`nome_empresa`, `cnpj`, `inscricao_estadual`, `email`, `endereco`, `matriz_id`), o flag `herdar_configuracoes_matriz` e o subdocumento `configuracoes` (`ConfiguracoesEmpresa`), dividido em:
+  - `timezone`: fuso horário operacional padrão (`America/Porto_Velho`).
+  - `rdv` (`ConfigRdv`): `dia_inicio_ciclo`, limites legais de jornada CLT (refeição, interjornada, direção contínua, intervalos curtos, máximo de dias sem folga), limites de velocidade (pista seca/molhada) e cabeçalho institucional.
+  - `combustivel` (`ConfigCombustivel`): `tolerancia_bomba_reais`, `casas_decimais_valor_litro`, obrigatoriedade de número da nota e comprovante, permissão de troca de veículo, tabela `configuracoes_eixos` e `metas_gerais_por_regime`.
+  - `rastreamento` (`ConfigRastreamento`): ativação do GPS, intervalo em segundos, distância mínima, precisão máxima, tolerância de desvio de KM (%), velocidade de alerta e tempo mínimo de parada.
 
-### 2.2. Mongoose Discriminators e Herança em Coleção Única na Coleção `despesas`
-A coleção `despesas` utiliza herança de schema através do parâmetro `discriminatorKey: "tipo"`:
-1. **Schema Base (`Despesa`):**
-   - Atributos universais: `_id` (UUID v4), `viagem_id` (UUID v4), `tipo` (Enum), `valor_total`, `data`, `local`, `descricao`, `foto_anexo` (URL do Garage S3).
-2. **Discriminator `ABASTECIMENTO` (`DespesaAbastecimento`):**
-   - Atributos especializados: `litros`, `valor_litro`, `tipo_combustivel` (`DIESEL_S10`, `DIESEL_S500`, `GASOLINA`, `ETANOL`, `ARLA_32`, `OUTRO`), `km_atual`.
-   - Regra de validação: `km_atual >= viagem.km_inicial`.
-3. **Discriminator `ALIMENTACAO` (`DespesaAlimentacao`):**
-   - Atributo especializado: `tipo_refeicao` (ex: "Almoço", "Jantar", "Café").
-4. **Discriminator `MANUTENCAO` (`DespesaManutencao`):**
-   - Atributo especializado: `oficina_nome` (estabelecimento mecânico ou borracharia).
-5. **Discriminator `PEDAGIO` (`DespesaPedagio`):**
-   - Atributo especializado: `praca_nome` (concessionária ou praça de pedágio).
-6. **Discriminator `OUTROS` (`DespesaOutros`):**
-   - Mantém as propriedades da classe base para despesas eventuais (estacionamento, lavagem, etc.).
+### 2.2. Frota Estendida, Snapshots Imutáveis e Viagens com Trechos
+- **`Usuario`:** Incorpora `rg`, `matricula` e `veiculos_autorizados` (`List<ObjectId>`) para operação multi-veículo controlada.
+- **`Veiculo`:** Estendido com `numero_frota` (índice único parcial por empresa), `configuracao_eixos`, `quantidade_eixos`, capacidades (`capacidade_carga_m3`, `capacidade_carga_litros`, `capacidade_carga_kg`, `capacidade_arla`), `km_atual` e `ultimo_local_abastecimento`.
+- **`Viagem`:** Além de origem, destino e odômetros, modela `ponto_intermediario`, `regime_carga` (`C/C`, `V/C`, `V/V`, `CITY`), `capacidade_utilizada`, `unidade_carga`, `local_km_anterior`, lista de `trechos` (`TrechoViagem` com CT-e e produto), vínculo `rota_meta_id` e `valor_adiantamento`.
+- **Snapshots Imutáveis:**
+  - `UsuarioSnapshot`: `{ nome, email, rg, cpf, matricula }`.
+  - `VeiculoSnapshot`: `{ placa, modelo, numero_frota, configuracao_eixos, quantidade_eixos, capacidade_carga_m3, reboque }`.
+  - `MetaSnapshot`: `{ meta_km_l, km_padrao, litros_meta, origem_meta, versao_tabela, codigo_eixo, regime_carga }`.
+
+### 2.3. Mongoose Discriminators, Dados Fiscais e Auditoria na Coleção `despesas`
+A coleção `despesas` utiliza Single Collection Inheritance com `discriminatorKey: "tipo"`:
+1. **Schema Base (`Despesa`):** `_id` (UUID v4), `viagem_id`, `tipo`, `valor_total`, `data`, `local`, `numero_nota`, `chave_nfe` (44 dígitos indexada), `cnpj_fornecedor`, `origem_leitura` (`MANUAL`, `QR_CODE`, `OCR`), `localizacao` (`latitude`, `longitude`, `precisao`), `descricao`, `foto_anexo`, `pago_pelo_motorista`, `status_auditoria` (`pendente`, `aprovada`, `reprovada`) e subdocumento `auditoria` (`avaliado_por`, `avaliado_por_nome`, `avaliado_em`, `motivo_reprovacao`).
+2. **Discriminator `ABASTECIMENTO` (`DespesaAbastecimento`):** `litros`, `valor_litro`, `tipo_combustivel` (`DIESEL_S10`, `DIESEL_S500`, `GASOLINA`, `ETANOL`, `ARLA_32`, `OUTRO`), `km_atual` e `tanque_cheio`.
+3. **Discriminators `ALIMENTACAO`, `MANUTENCAO`, `PEDAGIO`, `OUTROS`:** `tipo_refeicao`, `oficina_nome`, `praca_nome` e base genérica.
+
+### 2.4. Novas Entidades de Domínio v2.1
+- **`RotaMeta` (`rotas_metas`):** Quadro oficial de rotas e metas de consumo por transportadora, contendo origem/destino/unidade produtora, `regime_carga`, `km_padrao`, `versao_tabela`, `vigencia_inicio` e `metas_por_eixo` (`MetaPorEixo`: `codigo_eixo`, `meta_km_l`, `litros_meta`).
+- **`JornadaDiaria` (`jornadas_diarias`):** Apontamento diário do Diário de Bordo CLT (UUID v4, chave única `usuario_id + data_referencia`, sem plugin de data brasileira para preservar `YYYY-MM-DD` e `HH:mm`), com `tipo_dia`, `inicio_jornada`, `refeicao`, `pernoite`, sublistas `tempo_espera`, `eventos` e `ocorrencias`, além do vínculo anti-rasura `fechamento_rdv_id`.
+- **`FechamentoRdv` (`fechamentos_rdv`):** Consolidação legal mensal por ciclo (`ciclo_referencia`), resumos de jornada e combustível, `snapshot_canonico_json`, `hash_sha256`, metadados de `assinatura_motorista` e `assinatura_empresa` (PNG no Garage S3 + IP + User-Agent + carimbo UTC) e controle versionado de retificações (`versao_retificacao`, `motivo_retificacao`, `historico_retificacoes`).
+- **`PontoGps` (`pontos_gps`):** Série temporal de telemetria geoespacial por viagem (`latitude`, `longitude`, `precisao`, `velocidade_kmh`, `altitude`, `heading`, `capturado_em`), indexada por `{ viagem_id, capturado_em }`.
+- **`AuditLog` (`audit_logs`):** Trilha de auditoria append-only (`createdAt` imutável, sem `updatedAt`) com ator (`ator_id`, `ator_nome`, `ator_role`), `acao`, `entidade`, `entidade_id`, snapshots sanitizados `antes`/`depois`, `motivo`, `ip` e `user_agent`.
 
 ---
 
-## 3. Detalhamento da Arquitetura da API em Camadas
+## 3. Detalhamento da Arquitetura da API em Camadas (v2.1)
 
-A API Node.js segue o padrão clássico de **Separation of Concerns (SoC)** com Express 5.2:
+A API Node.js 22 / Express 5.2 segue o padrão **Separation of Concerns (SoC)**:
 
 1. **Camada de Middlewares:**
-   - `AuthMiddleware`: Extrai e valida o token Bearer JWT do header `Authorization`. Injeta `req.user_id` e valida permissões RBAC (`superAdmin`, `admin`, `gestor`, `motorista`).
-   - `RateLimitMiddleware`: Protege endpoints contra ataques de força bruta e DoS.
-   - `LogRoutesMiddleware`: Registra logs estruturados de requisições e respostas.
+   - `NoSqlSanitizeMiddleware`: Proteção OWASP A03 contra injeção de operadores NoSQL (`$gt`, `$where`, `$ne`), bytes nulos e prototype pollution (`__proto__`, `constructor`, `prototype`) em `req.body` e `req.query`.
+   - `SyncPayloadLimitMiddleware`: Impõe o limite configurável por lote (padrão 100 KiB via `SYNC_PUSH_MAX_BYTES`) nas rotas `POST /sync/push` e `POST /viagens/:id/pontos-gps`, publicando o cabeçalho `X-Sync-Max-Bytes` e respondendo HTTP 413 `Payload Too Large` para disparo do fatiamento adaptativo no cliente mobile.
+   - `AuthMiddleware`, `RateLimitMiddleware` e `LogRoutesMiddleware`: Autenticação JWT Bearer, RBAC, proteção contra força bruta/DoS e observabilidade HTTP.
 
-2. **Camada de Controllers:**
-   - Responsável estritamente pela validação estrutural de entrada via **Zod**, sanitização e formatação da resposta HTTP (`200 OK`, `201 Created`, etc.).
+2. **Camada de Controllers (14 Controllers):**
+   - Núcleo operacional: `AuthController`, `UsuarioController`, `EmpresaController`, `VeiculoController`, `ViagemController`, `DespesaController`, `SyncController`.
+   - Módulos v2.1: `AnalyticsController`, `RelatorioController`, `RotaMetaController`, `JornadaController`, `FechamentoRdvController`, `AuditController` e `RotaAuditoriaController`.
+   - Todos executam validação de entrada via **Zod** e retornam payloads padronizados com `CommonResponse`.
 
-3. **Camada de Services:**
-   - Concentra 100% das regras de negócio, cálculos, garantias de permissão (`ensurePermission`), e orquestração de transações.
-   - Aplica os filtros de isolamento multi-tenant (`filtrosOverride.empresa_id`).
+3. **Camada de Services (17 Services):**
+   - Núcleo: `AuthService`, `UsuarioService`, `EmpresaService`, `VeiculoService`, `ViagemService`, `DespesaService`, `SyncService` (push de 4 entidades e pull paginado por cursor Base64) e `UploadService` (`sharp` mozjpeg 80% + sanitização SVG com `DOMPurify`/`JSDOM`).
+   - Inteligência, Compliance e Auditoria v2.1:
+     - `AnalyticsService`: Dashboard analítico multi-filial e visão SaaS global.
+     - `MediaMetaService`: Resolução automática de meta (`resolverMetaParaViagem`), cálculos de performance (`calcularPerformance`), ranking de eficiência (`obterMediaRanking`) e evolução mensal (`obterMediaMensalMotorista`).
+     - `RotaMetaService`: Gestão do quadro de rotas/metas, importação em lote e catálogo de presets.
+     - `JornadaService` e `JornadaComplianceService`: Apontamento diário com bloqueio anti-rasura e motor parametrizado de conformidade CLT (Leis 12.619/2012 e 13.103/2015).
+     - `FechamentoRdvService`: Fechamento de ciclo, persistência de assinaturas PNG no S3, serialização determinística canônica SHA-256, retificação versionada e verificação criptográfica de integridade.
+     - `RelatorioEnvelopeService`: Consolidação do relatório operacional de abastecimentos e viagens por ciclo ou período.
+     - `AuditService`: Registro imutável e consulta paginada à trilha `AuditLog`.
+     - `RotaAuditoriaService`: Ingestão em lote de pontos GPS e análise geoespacial automatizada (Haversine, filtro de teleporte, paradas, excessos de velocidade, desvios Odômetro/Meta e despesas fora da rota).
 
-4. **Camada de Repositories:**
-   - Encapsula as operações de banco de dados com Mongoose, abstraindo consultas complexas, paginação (`mongoose-paginate-v2`) e operações de lote (`bulkWrite`).
+4. **Camada de Repositories (7 Repositories):**
+   - `ViagemRepository`, `DespesaRepository`, `UsuarioRepository`, `EmpresaRepository`, `VeiculoRepository`, `RotaMetaRepository` e `UploadRepository` (Garage S3).
 
-5. **Camada Cross-Cutting & Helpers:**
-   - `ValidationHelper`: Validações de CNPJ (clássico e IN RFB 2.229/2024), e-mails institucionais e existência de entidades (`ensureExists`).
-   - `UploadService`: Integração com AWS-SDK S3 / Garage S3, compressão com `sharp` (mozjpeg 80%) e sanitização contra scripts XSS em arquivos SVG via `DOMPurify` + `JSDOM`.
+5. **Camada Cross-Cutting, Helpers e Validadores de Domínio:**
+   - `ChaveNfeHelper`: Sanitização, validação Módulo 11 e extração 100% offline de chaves NF-e/NFC-e/CF-e (44 dígitos).
+   - `EmpresaConfigHelper`: Defaults legais, mesclagem profunda, herança matriz → filial e cálculo de ciclos operacionais RDV.
+   - `ViagemDomainValidator` e `DespesaDomainValidator`: Invariantes unificadas compartilhadas entre REST e Sync.
+   - `ValidationHelper`, `AuthHelper` e `CustomError`.
 
 ---
 
-## 4. Detalhamento da Arquitetura Mobile Flutter
+## 4. Detalhamento da Arquitetura Mobile Flutter (v2.1)
 
-O aplicativo móvel foi projetado sob o padrão arquitetural **MVVM (Model-View-ViewModel)** com **Provider** e a filosofia **Offline-First**, permitindo que o condutor execute todas as operações essenciais mesmo sem qualquer sinal de internet:
+O aplicativo móvel adota **MVVM + Provider** e arquitetura **Offline-First** com isolamento de banco local por motorista:
 
-1. **Camada de Dados Local e Modelos (Isar Database):**
-   - **`LocalDatabase`:** Gerencia a instância singleton do banco NoSQL embutido em C++ (`Isar.open([ViagemCollectionSchema, DespesaCollectionSchema])`).
-   - **`ViagemCollection` e `DespesaCollection`:** Modelos de persistência local com UUID v4 autônomos e índices de busca (`@Index`). O campo `statusSincronizacao` controla as transições de estado (`'criado'`, `'sincronizado'`, `'deletado'`).
+1. **Camada de Persistência Local (Isar Database - 5 Coleções):**
+   - `LocalDatabase`: Abre instância Isar isolada por usuário (`openForUser(userId)` → `user_<id>`) registrando `ViagemCollection`, `DespesaCollection`, `RotaMetaCollection`, `JornadaDiariaCollection` e `PontoGpsCollection`.
+   - `ViagemCollection` e `DespesaCollection`: Estendidas com campos de trechos, meta de consumo, adiantamento, chave NF-e, CNPJ do fornecedor, `origemLeitura`, coordenadas GPS, `tanqueCheio`, `pagoPeloMotorista`, `statusAuditoria` e `motivoErroValidacao`.
+   - `RotaMetaCollection`: Cache offline do quadro oficial de rotas/metas com método `obterMetaParaEixo(codigoEixo)`.
+   - `JornadaDiariaCollection`: Diário de bordo diário offline com sublistas JSON de espera, eventos e ocorrências e vínculo `fechamentoRdvId`.
+   - `PontoGpsCollection`: Fila local de coordenadas GPS indexada por `viagemId`, `capturadoEm` e `statusSincronizacao`.
 
-2. **Camada de Rede Resiliente (`DioClient`):**
-   - **`DioClient`:** Singleton centralizado baseado na biblioteca `dio: ^5.11.1` com `BaseOptions` padronizadas (timeouts de 15s para requisições e 60s para uploads multipart via `FormData.fromMap`). Expõe métodos estáticos (`get`, `post`, `put`, `delete`, `uploadFile`) e o `ValueNotifier<bool> sessionExpiredNotifier`.
-   - **`AuthInterceptor` (`QueuedInterceptor`):** Injeta o token Bearer JWT nas requisições. Ao interceptar respostas `401` ou `498`, bloqueia a fila concorrente de chamadas para evitar deadlocks e aciona a rota `/refresh` por meio de uma instância isolada `_tokenDio`. Caso o refresh expire, preserva os dados locais e notifica a UI via `sessionExpiredNotifier`.
-   - **`TimeLoggingInterceptor`:** Monitora e registra no console o tempo de latência de cada requisição HTTP para auditoria e profiling de performance.
+2. **Camada de Rede (`DioClient`):**
+   - `DioClient`, `AuthInterceptor` (`QueuedInterceptor` com `_tokenDio` isolado e `sessionExpiredNotifier`) e `TimeLoggingInterceptor`.
 
-3. **Camada de Apresentação e Gerenciamento de Estado (MVVM com Provider):**
-   - **`AuthViewModel` (`ChangeNotifier`):** Orquestra o ciclo de vida de autenticação (login por e-mail/senha e Google OAuth), gerencia o usuário e veículo ativo persistidos em `SharedPreferences`, e realiza o logout com preservação de integridade offline.
-   - **`HomeViewModel` (`ChangeNotifier`):** Injetado via `ChangeNotifierProxyProvider`, atualiza as métricas da tela inicial, responde a eventos de sincronização e monitora o `DioClient.sessionExpiredNotifier` para exibir o componente `HomeSessionExpiredBanner` com opção de reautenticação sem descarte de dados locais.
-   - **`DespesaViewModel` (`ChangeNotifier`):** Encapsula as regras de CRUD e validação de despesas locais no IsarDB, agregação por categorias e cálculo matemático em tempo real da classe auxiliar `MetricasConsumoViagem` (como `kmPercorridoTotal`, `litrosAbastecidosTotal` e `mediaConsumoGeral`).
-   - **`ThemeProvider` (`ChangeNotifier`):** Gerencia dinamicamente a alternância entre os temas Claro, Escuro e do Sistema, persistindo a escolha do motorista.
+3. **Camada de Serviços, Sincronização Adaptativa, GPS e Leitura Fiscal:**
+   - `SyncService` + `SyncBatchHelper`: Envia pendências das 4 entidades (`viagens`, `despesas`, `jornadas`, `pontos_gps`) respeitando orçamento de **90 KiB por lote** (`chunkByByteBudget`), reagindo automaticamente a **HTTP 413** com subdivisão recursiva e ajuste por `X-Sync-Max-Bytes` (`sendAdaptiveChunks`), seguido de upload desacoplado de comprovantes e **Pull Sync paginado por cursor**.
+   - `BackgroundLocationService` + `RastreamentoPolicy`: Captura de telemetria GPS em segundo plano (Android Foreground Service / iOS Background Location) vinculada à viagem ativa, com filtro Haversine de deslocamento, intervalo e precisão máxima.
+   - `CupomFiscalParser` + `CupomOcrService`: Decodificação determinística 100% offline de QR Code NFC-e/SAT, código de barras DANFE 44 dígitos (Módulo 11) e OCR on-device via Google ML Kit (`TextRecognitionScript.latin`).
+   - `JornadaHelper`: Validação/normalização de horários `HH:mm`, cálculo de intervalos com virada de meia-noite e apuração de ciclo RDV.
+   - `StorageCleanerService`, `AuthService` e `EstadoCidadeService`.
 
-4. **Camada de Serviços e Background Engines:**
-   - **`SyncService`:** Orquestrador offline-first que monitora a conectividade via `connectivity_plus`, executando as etapas `pushSync` (lote de viagens/despesas criadas/editadas), envio desacoplado de comprovantes (`resolverOuRecuperarFotoLocal`) e `pullSync` delta.
-   - **`StorageCleanerService`:** Rotina pós-sincronização que varre o diretório local de imagens e remove fotos que já foram sincronizadas na nuvem há mais de 15 dias, preservando o espaço em disco do smartphone.
-   - **`AuthService`:** Encapsula integrações de login social (`GoogleSignIn`), login local e renovação de token `/refresh`.
-   - **`EstadoCidadeService`:** Carregador offline de municípios e unidades federativas brasileiras para preenchimento de origens e destinos.
-
-5. **Navegação e Interface do Usuário:**
-   - **`MainNavigationShell`:** Estrutura de navegação inferior (`CustomBottomNavBar`) que gerencia a transição indexada entre as 4 abas mestres: Painel (`HomePage`), Viagem em Andamento (`ViagemTabPage`), Histórico (`ViagensListPage`) e Perfil (`PerfilPage`).
+4. **Camada de Apresentação, ViewModels e Widgets Especializados:**
+   - ViewModels: `AuthViewModel` (cache de `companyConfig`, `availableVehicles` e flags de política da empresa), `HomeViewModel`, `DespesaViewModel` (com `MetricasConsumoViagem` separando combustível e Arla 32) e `ThemeProvider`.
+   - Widgets v2.1:
+     - `CupomQrScannerModal`: Scanner ao vivo de QR Code/DANFE integrado ao `CupomFiscalParser`.
+     - `SignaturePadWidget` & `SignaturePadController`: Canvas de assinatura digital manuscrita com exportação PNG (`exportPngBytes`) para fechamento de RDV.
+     - `ViagemMetaPerformanceCard`: Comparativo em tempo real de meta esperada vs média real (km/L, índice %, saldo em litros e R$).
+     - `ViagemAcertoCard`: Cálculo transparente de adiantamento, despesas pagas pelo motorista (desconsiderando reprovadas) e saldo a receber ou devolver.
 
 ---
 
@@ -125,38 +149,20 @@ O aplicativo móvel foi projetado sob o padrão arquitetural **MVVM (Model-View-
 
 ### 5.1. Conversão dos Arquivos PlantUML (`.puml`) para SVG
 
-- **Opção 1: Via CLI Oficial PlantUML:**
+- **Via CLI Oficial PlantUML:**
   ```powershell
-  # Requer Java instalado
   java -jar plantuml.jar -tsvg documentacao/diagramas/classe/diagrama_classes_dominio.puml
   java -jar plantuml.jar -tsvg documentacao/diagramas/classe/diagrama_classes_arquitetura.puml
   java -jar plantuml.jar -tsvg documentacao/diagramas/classe/diagrama_classes_mobile.puml
   ```
-
-- **Opção 2: Via VS Code Extension:**
-  1. Instale a extensão `PlantUML` no VS Code.
-  2. Abra o arquivo `.puml`.
-  3. Pressione `Alt + D` para visualizar o diagrama.
-  4. Clique com botão direito e selecione **Export Current Diagram > SVG**.
-
-- **Opção 3: Via PlantText / Servidor Online:**
-  1. Acesse [planttext.com](https://www.planttext.com).
-  2. Cole o conteúdo de qualquer arquivo `.puml`.
-  3. Clique no botão de exportação **SVG**.
-
----
+- **Via VS Code Extension (`PlantUML`):** Abra o arquivo `.puml`, pressione `Alt + D` e selecione **Export Current Diagram > SVG**.
 
 ### 5.2. Conversão dos Arquivos Mermaid (`.mmd`) para SVG
 
-- **Opção 1: Via CLI Oficial Mermaid (`@mermaid-js/mermaid-cli`):**
+- **Via CLI Oficial Mermaid (`@mermaid-js/mermaid-cli`):**
   ```powershell
-  # Execução direta via npx
   npx @mermaid-js/mermaid-cli -i documentacao/diagramas/classe/diagrama_classes_dominio.mmd -o documentacao/diagramas/classe/diagrama_classes_dominio.svg
   npx @mermaid-js/mermaid-cli -i documentacao/diagramas/classe/diagrama_classes_arquitetura.mmd -o documentacao/diagramas/classe/diagrama_classes_arquitetura.svg
   npx @mermaid-js/mermaid-cli -i documentacao/diagramas/classe/diagrama_classes_mobile.mmd -o documentacao/diagramas/classe/diagrama_classes_mobile.svg
   ```
-
-- **Opção 2: Via Mermaid Live Editor:**
-  1. Acesse [mermaid.live](https://mermaid.live).
-  2. Cole o código do arquivo `.mmd`.
-  3. Clique em **Actions > Download SVG**.
+- **Via Mermaid Live Editor:** Acesse [mermaid.live](https://mermaid.live), cole o conteúdo do `.mmd` e clique em **Actions > Download SVG**.

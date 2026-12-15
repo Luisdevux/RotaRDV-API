@@ -405,7 +405,7 @@ class AnalyticsService {
         const viagensConcluidasComKmIds = new Set();
 
         for (const v of viagensAnteriores) {
-            if (v.status === 'concluída' && v.km_final != null && v.km_inicial != null && v.km_final > v.km_inicial) {
+            if (v.status === 'concluída' && v.km_final !== null && v.km_final !== undefined && v.km_inicial !== null && v.km_inicial !== undefined && v.km_final > v.km_inicial) {
                 totalKmAnterior += (v.km_final - v.km_inicial);
             }
         }
@@ -418,7 +418,7 @@ class AnalyticsService {
 
         for (const v of viagensAtuais) {
             if (v.status === 'cancelada') continue;
-            const km = v.status === 'concluída' && v.km_final != null && v.km_inicial != null && v.km_final > v.km_inicial
+            const km = v.status === 'concluída' && v.km_final !== null && v.km_final !== undefined && v.km_inicial !== null && v.km_inicial !== undefined && v.km_final > v.km_inicial
                 ? (v.km_final - v.km_inicial)
                 : 0;
             if (km > 0) {
@@ -457,7 +457,7 @@ class AnalyticsService {
 
         // Também marca viagens concluídas fora da janela de abertura mas com despesas no período
         for (const v of viagensMatchBase) {
-            if (v.status === 'concluída' && v.km_final != null && v.km_inicial != null && v.km_final > v.km_inicial) {
+            if (v.status === 'concluída' && v.km_final !== null && v.km_final !== undefined && v.km_inicial !== null && v.km_inicial !== undefined && v.km_final > v.km_inicial) {
                 viagensConcluidasComKmIds.add(String(v._id));
             }
         }

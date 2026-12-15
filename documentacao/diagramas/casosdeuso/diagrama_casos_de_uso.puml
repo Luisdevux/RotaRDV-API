@@ -6,62 +6,86 @@ skinparam roundCorner 8
 skinparam shadowing false
 left to right direction
 
-title **Diagrama de Casos de Uso UML - Ecossistema RotaRDV (OMG UML 2.5)**
+title **Diagrama de Casos de Uso UML - Ecossistema RotaRDV v2.1 (OMG UML 2.5)**
 
 ' ATORES HUMANOS
 actor "Motorista Rodoviário" as Motorista #LightGreen
 actor "Gestor de Frota" as Gestor #LightBlue
+actor "Administrador da Empresa" as Admin #Gold
 actor "Super Administrador" as SuperAdmin #OrangeRed
 
 ' ATORES DE SISTEMA / SERVIÇOS EXTERNOS
 actor "Provedor OAuth (Google Identity)" as GoogleAuth <<Sistema Externo>> #D5D8DC
 actor "Serviço de E-mail (Hermes/SMTP)" as Hermes <<Sistema Externo>> #D5D8DC
 actor "Object Storage (Garage S3)" as GarageS3 <<Sistema Externo>> #D5D8DC
-actor "Motor de Sincronização Local" as SyncEngine <<Sistema Mobile>> #A2D9CE
+actor "Motor Sync & GPS Background" as SyncEngine <<Sistema Mobile>> #A2D9CE
+actor "Google ML Kit / Scanner On-Device" as MlKit <<Biblioteca Local>> #D5D8DC
+actor "Mapa Interativo (Leaflet / OSM)" as Leaflet <<Sistema Externo>> #D5D8DC
 
-rectangle "Fronteira do Sistema: Plataforma RotaRDV" {
-  
-  ' Módulo de Autenticação e Segurança
-  usecase "UC-01: Autenticar no Sistema" as UC01
-  usecase "Autenticar via Credenciais Locais" as UC01_Local
-  usecase "Autenticar via Google OAuth" as UC01_Google
-  usecase "Renovar Sessão JWT (Refresh Token)" as UC01_Refresh
-  usecase "UC-02: Registrar e Ativar Conta" as UC02
-  usecase "Enviar E-mail de Verificação" as UC02_Email
-  usecase "UC-03: Recuperar Senha" as UC03
+rectangle "Fronteira do Sistema: Plataforma RotaRDV v2.1 (API + Mobile + Painel Web)" {
 
-  ' Módulo de Operações de Viagem
-  usecase "UC-04: Iniciar Viagem Rodoviária" as UC04
-  usecase "Validar Ausência de Viagem Ativa" as UC04_TravaAtiva
-  usecase "Validar Odômetro Mínimo (Última KM)" as UC04_TravaKm
-  usecase "Congelar Snapshots (Condutor & Veículo)" as UC04_Snapshots
-  usecase "UC-08: Encerrar Viagem" as UC08
-  usecase "Validar KM Final > KM Inicial" as UC08_ValidaKm
-  usecase "Calcular Resumo Financeiro Dinâmico ($aggregate)" as UC08_Aggregate
+  package "Autenticação e Segurança" #F4F6F7 {
+    usecase "UC-01: Autenticar no Sistema" as UC01
+    usecase "Autenticar via Credenciais Locais" as UC01_Local
+    usecase "Autenticar via Google OAuth" as UC01_Google
+    usecase "Renovar Sessão JWT (Refresh Token)" as UC01_Refresh
+    usecase "UC-02: Registrar e Ativar Conta" as UC02
+    usecase "Enviar E-mail de Verificação" as UC02_Email
+    usecase "UC-03: Recuperar Senha" as UC03
+  }
 
-  ' Módulo de Despesas e Comprovantes
-  usecase "UC-05: Lançar Despesa de Viagem" as UC05
-  usecase "Lançar Abastecimento" as UC05_Abast
-  usecase "Lançar Alimentação" as UC05_Alim
-  usecase "Lançar Manutenção" as UC05_Manut
-  usecase "Lançar Pedágio" as UC05_Pedagio
-  usecase "Validar Data Despesa >= Início Viagem" as UC05_DataValida
-  usecase "UC-06: Anexar Comprovante Fiscal" as UC06
-  usecase "Otimizar Foto (Sharp mozjpeg 80% / SVG Clean)" as UC06_Sharp
+  package "Operações de Viagem e Despesas" #EBF5FB {
+    usecase "UC-04: Iniciar Viagem Rodoviária" as UC04
+    usecase "Validar Ausência de Viagem Ativa" as UC04_TravaAtiva
+    usecase "Validar Odômetro Mínimo (Última KM)" as UC04_TravaKm
+    usecase "Congelar Snapshots (Condutor, Veículo & Meta)" as UC04_Snapshots
+    usecase "UC-08: Encerrar Viagem" as UC08
+    usecase "Validar KM Final > KM Inicial" as UC08_ValidaKm
+    usecase "Calcular Resumo, Meta e Acerto ($aggregate)" as UC08_Aggregate
 
-  ' Módulo de Sincronização e Armazenamento
-  usecase "UC-07: Sincronizar Dados Offline-First" as UC07
-  usecase "Push Sync em Lote (bulkWrite unordered)" as UC07_Push
-  usecase "Pull Sync Incremental (Delta por updatedAfter)" as UC07_Pull
-  usecase "UC-12: Excluir Fotos Antigas Locais (> 15 dias)" as UC12
+    usecase "UC-05: Lançar Despesa de Viagem" as UC05
+    usecase "Lançar Abastecimento (Tanque Cheio)" as UC05_Abast
+    usecase "Lançar Alimentação" as UC05_Alim
+    usecase "Lançar Manutenção" as UC05_Manut
+    usecase "Lançar Pedágio" as UC05_Pedagio
+    usecase "Validar Regras de Domínio e Bomba" as UC05_DataValida
+    usecase "UC-06: Anexar Comprovante Fiscal" as UC06
+    usecase "Otimizar Foto (Sharp mozjpeg 80% / SVG Clean)" as UC06_Sharp
+    usecase "UC-18: Ler Cupom Fiscal por QR Code / OCR" as UC18
+    usecase "Validar Chave NF-e (Módulo 11) e Duplicidade" as UC18_Nfe
+  }
 
-  ' Módulo de Gestão de Frota e Tenants
-  usecase "UC-09: Gerenciar Transportadoras Multi-Tenant" as UC09
-  usecase "Validar CNPJ (IN RFB 2.229/2024)" as UC09_Cnpj
-  usecase "Atribuir Gestor Responsável" as UC09_Gestor
-  usecase "Validar Integridade Referencial em Exclusão" as UC09_TravaDel
-  usecase "UC-10: Gerenciar Frota de Veículos e Condutores" as UC10
-  usecase "UC-11: Visualizar Resumo Financeiro e Auditoria" as UC11
+  package "Sincronização Offline-First e Telemetria" #E8F8F5 {
+    usecase "UC-07: Sincronizar em Lotes (HTTP 413) e Pull Paginado" as UC07
+    usecase "Push Sync em Lotes Adaptativos (<= 100 KiB)" as UC07_Push
+    usecase "Pull Sync Incremental Paginado (cursor + limit)" as UC07_Pull
+    usecase "UC-12: Excluir Fotos Antigas Locais (> 15 dias)" as UC12
+    usecase "UC-19: Rastrear e Auditar Rota por GPS (Leaflet)" as UC19
+    usecase "Analisar Trilha Haversine, Paradas e Desvios" as UC19_Haversine
+  }
+
+  package "Diário de Bordo (CLT) e Fechamento RDV" #FEF9E7 {
+    usecase "UC-16: Apontar Diário de Bordo CLT e Assinar RDV" as UC16
+    usecase "Avaliar Conformidade CLT (Lei 13.103/2015)" as UC16_Clt
+    usecase "Gerar Selo Criptográfico SHA-256 Canônico" as UC16_Hash
+    usecase "UC-17: Retificar e Verificar Integridade do RDV" as UC17
+    usecase "Recalcular Hash SHA-256 (Snapshot x Banco)" as UC17_Integridade
+  }
+
+  package "Gestão Multi-Tenant, Políticas, Metas e Auditoria" #F5EEF8 {
+    usecase "UC-09: Gerenciar Transportadoras Multi-Tenant" as UC09
+    usecase "Validar CNPJ (IN RFB 2.229/2024)" as UC09_Cnpj
+    usecase "Validar Integridade Referencial em Exclusão" as UC09_TravaDel
+    usecase "UC-10: Gerenciar Frota, Eixos e Alocação" as UC10
+    usecase "UC-13: Configurar Políticas da Empresa" as UC13
+    usecase "Resolver Herança de Configurações da Matriz" as UC13_Heranca
+    usecase "UC-14: Gerenciar Quadro de Rotas e Metas" as UC14
+    usecase "Importar Lote ou Presets de Rotas/Metas" as UC14_Import
+    usecase "UC-11: Consultar Dashboards e Relatório Envelope" as UC11
+    usecase "UC-15: Consultar Ranking de Eficiência e Média Mensal" as UC15
+    usecase "UC-20: Aprovar/Reprovar Despesas e Consultar Auditoria" as UC20
+    usecase "Gravar Trilha Imutável (AuditLog)" as UC20_Log
+  }
 }
 
 ' LIGAÇÕES MOTORISTA
@@ -71,26 +95,60 @@ Motorista --> UC03
 Motorista --> UC04
 Motorista --> UC05
 Motorista --> UC06
+Motorista --> UC18
 Motorista --> UC08
+Motorista --> UC16
+Motorista --> UC15
 
 ' LIGAÇÕES GESTOR
 Gestor --> UC01
 Gestor --> UC10
 Gestor --> UC11
+Gestor --> UC13
+Gestor --> UC14
+Gestor --> UC15
+Gestor --> UC16
+Gestor --> UC17
+Gestor --> UC19
+Gestor --> UC20
+
+' LIGAÇÕES ADMIN
+Admin --> UC01
+Admin --> UC09
+Admin --> UC10
+Admin --> UC11
+Admin --> UC13
+Admin --> UC14
+Admin --> UC15
+Admin --> UC16
+Admin --> UC17
+Admin --> UC19
+Admin --> UC20
 
 ' LIGAÇÕES SUPERADMIN
 SuperAdmin --> UC01
 SuperAdmin --> UC09
 SuperAdmin --> UC11
+SuperAdmin --> UC13
+SuperAdmin --> UC14
+SuperAdmin --> UC15
+SuperAdmin --> UC17
+SuperAdmin --> UC19
+SuperAdmin --> UC20
 
 ' LIGAÇÕES ENGINES / SISTEMAS EXTERNOS
 SyncEngine --> UC07
 SyncEngine --> UC12
+SyncEngine --> UC19
 UC01_Google ..> GoogleAuth : <<communicate>>
 UC02_Email ..> Hermes : <<communicate>>
 UC06 ..> GarageS3 : <<communicate>>
+UC16 ..> GarageS3 : <<communicate>>
+UC18 ..> MlKit : <<communicate>>
+UC19 ..> Leaflet : <<communicate>>
 
 ' RELAÇÕES <<include>>
+UC02 ..> UC02_Email : <<include>>
 UC04 ..> UC04_TravaAtiva : <<include>>
 UC04 ..> UC04_TravaKm : <<include>>
 UC04 ..> UC04_Snapshots : <<include>>
@@ -100,20 +158,28 @@ UC08 ..> UC08_Aggregate : <<include>>
 
 UC05 ..> UC05_DataValida : <<include>>
 UC06 ..> UC06_Sharp : <<include>>
+UC18 ..> UC18_Nfe : <<include>>
 
 UC07 ..> UC07_Push : <<include>>
 UC07 ..> UC07_Pull : <<include>>
 
 UC09 ..> UC09_Cnpj : <<include>>
-UC09 ..> UC09_Gestor : <<include>>
 UC09 ..> UC09_TravaDel : <<include>>
-UC02 ..> UC02_Email : <<include>>
+
+UC13 ..> UC13_Heranca : <<include>>
+UC16 ..> UC16_Clt : <<include>>
+UC16 ..> UC16_Hash : <<include>>
+UC17 ..> UC17_Integridade : <<include>>
+UC19 ..> UC19_Haversine : <<include>>
+UC20 ..> UC20_Log : <<include>>
 
 ' RELAÇÕES <<extend>>
 UC01_Local ..> UC01 : <<extend>>
 UC01_Google ..> UC01 : <<extend>>
 UC01_Refresh ..> UC01 : <<extend>>
 UC06 ..> UC05 : <<extend>>
+UC18 ..> UC05 : <<extend>>
+UC14_Import ..> UC14 : <<extend>>
 
 ' ESPECIALIZAÇÕES / GENERALIZAÇÕES DE DESPESAS
 UC05_Abast --|> UC05

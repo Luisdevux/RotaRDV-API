@@ -251,4 +251,58 @@ describe('Unitário: VeiculoService (Regras de Negócio de Veículos)', () => {
             expect(await Veiculo.findById(veiculoEmpresa2._id)).not.toBeNull();
         });
     });
+
+    describe('Multi-Filial (matriz_id + incluir_filiais) e Unicidade de Número de Frota', () => {
+        it('deve listar veículos consolidados de matriz + filiais para admin da matriz sem vazar outra transportadora', async () => {
+            const matriz = await criarEmpresa();
+            const filial = await criarEmpresa({ matriz_id: matriz._id, admin_id: new mongoose.Types.ObjectId() });
+            const outra = await criarEmpresa();
+            const adminMatriz = await criarUsuario({ role: 'admin', empresa_id: matriz._id });
+
+            const vMatriz = await criarVeiculo({ empresa_id: matriz._id, numero_frota: '68' });
+            const vFilial = await criarVeiculo({ empresa_id: filial._id, numero_frota: '38' });
+            const vOutra = await criarVeiculo({ empresa_id: outra._id, numero_frota: '68' });
+
+            const res = await service.listar({
+                user_id: adminMatriz._id,
+                params: {},
+                query: { incluir_filiais: 'true', todos: 'true' },
+            });
+            const ids = res.docs.map((v) => String(v._id));
+            expect(ids).toContain(String(vMatriz._id));
+            expect(ids).toContain(String(vFilial._id));
+            expect(ids).not.toContain(String(vOutra._id));
+        });
+
+        it('deve impedir numero_frota duplicado dentro da mesma empresa e permitir em empresas distintas', async () => {
+            const emp1 = await criarEmpresa();
+            const emp2 = await criarEmpresa();
+            const gestor1 = await criarUsuario({ role: 'gestor', empresa_id: emp1._id });
+            const gestor2 = await criarUsuario({ role: 'gestor', empresa_id: emp2._id });
+
+            await service.criar({
+                placa: `FRT${contador % 10}A11`.slice(0, 7),
+                modelo: 'Volvo FH',
+                numero_frota: '68',
+                combustivel_preferencial: 'DIESEL_S10',
+            }, { user_id: gestor1._id });
+
+            await expect(
+                service.criar({
+                    placa: `FRT${(contador + 1) % 10}B22`.slice(0, 7),
+                    modelo: 'Scania R500',
+                    numero_frota: '68',
+                    combustivel_preferencial: 'DIESEL_S10',
+                }, { user_id: gestor1._id })
+            ).rejects.toMatchObject({ statusCode: 409, field: 'numero_frota' });
+
+            const vEmp2 = await service.criar({
+                placa: `FRT${(contador + 2) % 10}C33`.slice(0, 7),
+                modelo: 'Volvo FH',
+                numero_frota: '68',
+                combustivel_preferencial: 'DIESEL_S10',
+            }, { user_id: gestor2._id });
+            expect(vEmp2.numero_frota).toBe('68');
+        });
+    });
 });

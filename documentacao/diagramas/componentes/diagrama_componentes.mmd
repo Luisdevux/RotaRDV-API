@@ -1,44 +1,69 @@
 flowchart TB
-    subgraph Mobile["Cliente Mobile (Flutter / Dart)"]
-        UI["UI / Telas do Cockpit"]
-        VM["Controllers / ViewModels"]
-        Isar[("Isar Database Local")]
-        Sync["Sync Engine (Connectivity Listener)"]
-        Cleaner["Storage Cleaner Service"]
-        DioClient["DioClient (Dio + QueuedInterceptor)"]
+    subgraph Mobile["Cliente Mobile: tcc-despesas-mobile (Flutter / Dart)"]
+        M_UI["UI / Navigation Shell (Cockpit, Viagens, Despesas, Diário RDV & SignaturePad)"]
+        M_VM["MVVM ViewModels (Provider: Auth, Home, Despesa, Theme)"]
+        M_Fiscal["Leitura Fiscal Offline (CupomQrScannerModal, CupomOcrService ML Kit, Parser Mód. 11)"]
+        M_GPS["BackgroundLocationService (Geolocator Foreground/Background + Filtro Haversine)"]
+        M_Sync["SyncService & SyncBatchHelper (Lotes <= 90 KiB, Split 413, Pull Keyset, Connectivity)"]
+        M_Cleaner["StorageCleanerService (Limpeza de Comprovantes > 15 dias)"]
+        M_Isar[("LocalDatabase / Isar NoSQL (Viagem, Despesa, RotaMeta, JornadaDiaria, PontoGps)")]
+        M_Dio["DioClient (AuthInterceptor QueuedInterceptor + Mutex + TimeLogging)"]
 
-        UI --> VM
-        VM --> Isar
-        VM --> Sync
-        Sync --> Isar
-        Sync --> Cleaner
-        Sync --> DioClient
+        M_UI --> M_VM
+        M_UI --> M_Fiscal
+        M_VM --> M_Isar
+        M_VM --> M_GPS
+        M_VM --> M_Sync
+        M_GPS --> M_Isar
+        M_GPS --> M_Sync
+        M_Sync --> M_Isar
+        M_Sync --> M_Cleaner
+        M_Sync --> M_Dio
+        M_VM --> M_Dio
     end
 
-    subgraph Backend["Backend API (Node.js / Express 5.2)"]
-        Router["Router Gateway (Express)"]
-        Middlewares["Middlewares (Auth, RateLimit, Logs)"]
-        Controllers["Controllers REST (Zod Schemas)"]
-        Services["Domain Services (Viagem, Despesa, Empresa)"]
-        Sharp["Sharp Pipeline (mozjpeg 80% & DOMPurify)"]
-        Repos["Mongoose Repositories & Discriminators"]
+    subgraph WebPainel["Painel Web & BFF: tcc-despesas-painel (Next.js 15 / React 19)"]
+        W_UI["Interface Web Gerencial (App Router, TanStack Query, Recharts, Export jsPDF/CSV)"]
+        W_Map["RouteAuditMap (Leaflet 1.9.4 + Trilha GPS, Paradas e Pinos de Despesas)"]
+        W_Auth["NextAuth.js BFF & Middleware RBAC (Cookie HttpOnly / SameSite=Lax)"]
+        W_Proxy["Proxy Server-Side (/api/proxy/[...path] — Allowlist + Refresh Silencioso)"]
 
-        Router --> Middlewares
-        Middlewares --> Controllers
-        Controllers --> Services
-        Services --> Sharp
-        Services --> Repos
+        W_UI --> W_Map
+        W_UI --> W_Auth
+        W_UI --> W_Proxy
+        W_Proxy --> W_Auth
+    end
+
+    subgraph Backend["Backend API: tcc-despesas-api (Node.js 22 / Express 5.2)"]
+        B_Router["Router Gateway (14 Módulos REST, Swagger /docs, /health, /webhook/hermes)"]
+        B_MW["Middlewares (Helmet, CORS, NoSqlSanitize, RateLimit, Auth HS256, SyncLimit 100 KiB)"]
+        B_Ctrl["REST Controllers & Validadores (Zod v4, DomainValidators, ChaveNfeHelper Mód. 11)"]
+        B_Svc["Domain Services (Viagem, Despesa, Sync, MediaMeta, RotaAuditoria, Jornada, Compliance CLT, FechamentoRDV, Analytics, Audit)"]
+        B_Media["Media Processing Pipeline (UploadService: Magic Bytes, Sharp mozjpeg 80% & DOMPurify)"]
+        B_Repo["Data Access Layer (Mongoose Repositories, Discriminators & UploadRepository S3)"]
+
+        B_Router --> B_MW
+        B_MW --> B_Ctrl
+        B_Ctrl --> B_Svc
+        B_Svc --> B_Media
+        B_Svc --> B_Repo
+        B_Media --> B_Repo
     end
 
     subgraph Infra["Persistência e Serviços Externos"]
-        MongoDB[("MongoDB 7.0")]
-        GarageS3["Garage S3 Object Storage"]
-        GoogleAuth["Google Identity (OAuth 2.0)"]
-        Hermes["Hermes Mailer (SMTP)"]
+        MongoDB[("MongoDB 8 (11 Coleções: empresas, usuarios, veiculos, viagens, despesas, rotas_metas, jornadas_diarias, fechamentos_rdv, pontos_gps, audit_logs, hermes_api_keys)")]
+        GarageS3["Garage Cloud S3 (Comprovantes, Perfis, Logos e Assinaturas PNG RDV)"]
+        GoogleAuth["Google Identity Platform (OAuth 2.0)"]
+        Hermes["Serviço Hermes Mailer (HTTPS API + Webhook Rotação de Chave)"]
+        OSM["OpenStreetMap Tile Server (Tiles Cartográficos)"]
     end
 
-    DioClient -- "HTTPS / JSON (Bearer JWT)" --> Router
-    Repos -- "MongoDB Wire Protocol" --> MongoDB
-    Sharp -- "AWS SDK v3 (SigV4)" --> GarageS3
-    Services -- "OAuth Token Verify" --> GoogleAuth
-    Services -- "SMTP / TLS (Porta 587)" --> Hermes
+    M_Dio -->|"HTTPS / JSON + Multipart (Bearer JWT HS256)"| B_Router
+    W_Proxy -->|"HTTP Interno ClusterIP / HTTPS (Bearer JWT HS256)"| B_Router
+    W_Auth -->|"OAuth 2.0 / Credentials"| GoogleAuth
+    W_Map -->|"HTTPS (Tiles PNG)"| OSM
+    B_Repo -->|"MongoDB Wire Protocol (TCP 27017)"| MongoDB
+    B_Repo -->|"S3 API SigV4 / TLS (MinIO SDK)"| GarageS3
+    B_Svc -->|"OAuth Token Verify (google-auth-library)"| GoogleAuth
+    B_Svc -->|"HTTPS REST API (hermes-client)"| Hermes
+    Hermes -.->|"POST /webhook/hermes"| B_Router

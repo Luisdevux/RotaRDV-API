@@ -5,6 +5,7 @@ import dotenv from "dotenv";
 import helmet from "helmet";
 import os from "os";
 import errorHandler from './utils/helpers/errorHandler.js';
+import noSqlSanitizeMiddleware from './middlewares/NoSqlSanitizeMiddleware.js';
 import logger from './utils/logger.js';
 import DbConnect from './config/dbConnect.js';
 import setupGarage from './config/setupGarage.js';
@@ -86,6 +87,9 @@ app.use(expressFileUpload({
 
 // Habilitando o uso de urlencoded pelo express
 app.use(express.urlencoded({ extended: true, limit: '1mb' }));
+
+// Proteção OWASP A03 contra injeção de operadores NoSQL ($gt, $where) e prototype pollution
+app.use(noSqlSanitizeMiddleware);
 
 // Servindo arquivos estáticos da pasta public
 app.use('/public', express.static('public'));

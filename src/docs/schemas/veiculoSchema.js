@@ -20,6 +20,12 @@ const veiculoSchemas = {
             _id: { type: "string", example: "674fa21d79969d2172e78799" },
             modelo: { type: "string", example: "Volvo FH 540" },
             placa: { type: "string", example: "ABC1D23" },
+            numero_frota: { type: "string", example: "68", description: "Número interno de frota (único por empresa)" },
+            configuracao_eixos: { type: "string", example: "9_EIXOS", description: "Código de eixos configurado na transportadora" },
+            quantidade_eixos: { type: "integer", example: 9 },
+            capacidade_carga_m3: { type: "number", example: 70 },
+            capacidade_carga_litros: { type: "number", example: 66000 },
+            ultimo_local_abastecimento: { type: "string", example: "VHA" },
             combustivel_preferencial: { 
                 type: "string", 
                 enum: ["DIESEL_S10", "DIESEL_S500", "GASOLINA", "ETANOL", "ARLA_32", "OUTRO"],
@@ -54,6 +60,12 @@ const veiculoSchemas = {
         properties: {
             modelo: { type: "string", example: "Volvo FH 540" },
             placa: { type: "string", example: "ABC1D23" },
+            numero_frota: { type: "string", example: "68", description: "Número interno de frota (único por empresa)" },
+            configuracao_eixos: { type: "string", example: "9_EIXOS", description: "Código de eixos configurado na transportadora" },
+            quantidade_eixos: { type: "integer", example: 9 },
+            capacidade_carga_m3: { type: "number", example: 70 },
+            capacidade_carga_litros: { type: "number", example: 66000 },
+            ultimo_local_abastecimento: { type: "string", example: "VHA" },
             combustivel_preferencial: { 
                 type: "string", 
                 enum: ["DIESEL_S10", "DIESEL_S500", "GASOLINA", "ETANOL", "ARLA_32", "OUTRO"],
@@ -85,6 +97,12 @@ const veiculoSchemas = {
         properties: {
             modelo: { type: "string", example: "Volvo FH 540" },
             placa: { type: "string", example: "ABC1D23" },
+            numero_frota: { type: "string", example: "68", description: "Número interno de frota (único por empresa)" },
+            configuracao_eixos: { type: "string", example: "9_EIXOS", description: "Código de eixos configurado na transportadora" },
+            quantidade_eixos: { type: "integer", example: 9 },
+            capacidade_carga_m3: { type: "number", example: 70 },
+            capacidade_carga_litros: { type: "number", example: 66000 },
+            ultimo_local_abastecimento: { type: "string", example: "VHA" },
             combustivel_preferencial: { 
                 type: "string", 
                 enum: ["DIESEL_S10", "DIESEL_S500", "GASOLINA", "ETANOL", "ARLA_32", "OUTRO"],

@@ -1,20 +1,34 @@
 classDiagram
     direction TB
 
+    %% Persistencia Local (Isar Database)
     class LocalDatabase {
         +Isar isar$
         +init()$ Future~void~
+        +openForUser(userId)$ Future~void~
     }
 
     class ViagemCollection {
         +Id id
         +String uuid
+        +String veiculoId
+        +String veiculoPlaca
+        +String veiculoNumeroFrota
         +String origemCidade
         +String origemEstado
+        +String pontoIntermediarioNome
         +String destinoCidade
         +String destinoEstado
+        +String regimeCarga
+        +double capacidadeUtilizada
+        +String unidadeCarga
+        +String trechosJson
+        +String rotaMetaId
+        +double metaKmL
+        +double metaKmPadrao
         +double kmInicial
         +double kmFinal
+        +double valorAdiantamento
         +DateTime dataInicio
         +DateTime dataFim
         +String status
@@ -29,23 +43,87 @@ classDiagram
         +double valorTotal
         +DateTime data
         +String local
-        +String descricao
+        +String numeroNota
+        +String chaveNfe
+        +String cnpjFornecedor
+        +String origemLeitura
+        +double latitude
+        +double longitude
+        +double precisaoGps
         +String fotoAnexoLocalPath
         +String fotoAnexoUrl
-        +bool fotoTiradaNoApp
         +double litros
         +double valorLitro
         +String tipoCombustivel
         +double kmAtual
+        +bool tanqueCheio
+        +bool pagoPeloMotorista
+        +String statusAuditoria
+        +String motivoReprovacao
         +String statusSincronizacao
     }
 
+    class RotaMetaCollection {
+        +Id id
+        +String remoteId
+        +String origemCidade
+        +String origemEstado
+        +String unidadeProdutora
+        +String destinoCidade
+        +String destinoEstado
+        +String regimeCarga
+        +double kmPadrao
+        +String metasPorEixoJson
+        +String versaoTabela
+        +obterMetaParaEixo(codigoEixo) double
+    }
+
+    class JornadaDiariaCollection {
+        +Id id
+        +String uuid
+        +String dataReferencia
+        +String cicloReferencia
+        +String tipoDia
+        +String cidadeFolga
+        +String veiculoId
+        +String viagemId
+        +String inicioLocal
+        +String inicioHora
+        +double inicioKm
+        +String refeicaoInicio
+        +String refeicaoTermino
+        +String pernoiteLocal
+        +String pernoiteHora
+        +double pernoiteKm
+        +String tempoEsperaJson
+        +String eventosJson
+        +String ocorrenciasJson
+        +String fechamentoRdvId
+        +String statusSincronizacao
+    }
+
+    class PontoGpsCollection {
+        +Id id
+        +String uuid
+        +String viagemId
+        +double latitude
+        +double longitude
+        +double precisao
+        +double velocidadeKmh
+        +double altitude
+        +double heading
+        +DateTime capturadoEm
+        +String statusSincronizacao
+    }
+
+    %% Rede (Dio Client)
     class DioClient {
         -Dio _dio$
         +ValueNotifier~bool~ sessionExpiredNotifier$
         +init()$ void
         +get(path)$ Future~Response~
         +post(path)$ Future~Response~
+        +patch(path)$ Future~Response~
         +uploadFile(path, file)$ Future~Response~
     }
 
@@ -63,6 +141,7 @@ classDiagram
         +onError(err, handler)
     }
 
+    %% Servicos de Negocio, Sync, GPS & Fiscal
     class AuthService {
         -GoogleSignIn _googleSignIn
         +login(email, senha) Future
@@ -74,8 +153,9 @@ classDiagram
         -SyncService _instance$
         +bool isSyncing
         +ValueNotifier~int~ syncEventNotifier
+        +ValueNotifier~SyncState~ syncStateNotifier
         +initConnectivityListener() void
-        +syncAll(maxRetries) Future~void~
+        +syncAll(maxRetries) Future~bool~
         +pushSync() Future~void~
         +pullSync() Future~void~
         +hasPendingSync() Future~bool~
@@ -86,19 +166,65 @@ classDiagram
         +int viagensPendentes
         +int despesasPendentes
         +int fotosPendentes
+        +int jornadasPendentes
+        +int pontosGpsPendentes
+        +int itensComErroValidacao
         +int totalPendencias
         +bool hasPending
+    }
+
+    class SyncBatchHelper {
+        +int defaultMaxBatchBytes$
+        +estimateUtf8Bytes(payload)$ int
+        +chunkByByteBudget(items, entityKey, maxBytes)$ List
+        +sendAdaptiveChunks(entityKey, items, sender)$ Future
+    }
+
+    class BackgroundLocationService {
+        -BackgroundLocationService _instance$
+        +ValueNotifier~bool~ isTrackingNotifier
+        +ValueNotifier~int~ pontosCapturadosNotifier
+        +calcularDistanciaMetros(lat1, lon1, lat2, lon2)$ double
+        +devePersistirLeitura(params)$ bool
+        +carregarPoliticaEmpresa() Future~RastreamentoPolicy~
+        +sincronizarComViagemAtiva(viagemUuid) Future~void~
+        +startTracking(viagemId) Future~bool~
+        +stopTracking() Future~void~
+    }
+
+    class CupomFiscalParser {
+        +sanitizarDigitos(raw)$ String
+        +isValidChaveNfe(raw)$ bool
+        +parseChave44(raw)$ CupomFiscalResultado
+        +parseQrCode(rawContent)$ CupomFiscalResultado
+        +parseOcrText(rawText)$ CupomFiscalResultado
+    }
+
+    class CupomOcrService {
+        +extrairDeImagem(imageFile)$ Future~CupomFiscalResultado~
+    }
+
+    class JornadaHelper {
+        +isHoraValida(value)$ bool
+        +normalizarHora(value)$ String
+        +diffMinutos(ini, fim)$ int
+        +calcularCiclo(dt, diaInicioCiclo)$ String
     }
 
     class StorageCleanerService {
         +limparComprovantesAntigosLocais(dias)$ Future~int~
     }
 
+    %% ViewModels & Widgets Especializados (MVVM / Provider)
     class AuthViewModel {
         +bool isLoadingLocal
         +bool isLoadingGoogle
         +Map currentUser
         +Map currentVehicle
+        +List availableVehicles
+        +bool permitirTrocarVeiculo
+        +bool exigirNumeroNotaAbastecimento
+        +bool exigirComprovanteFoto
         +login(email, senha) Future~bool~
         +loginWithGoogle() Future~bool~
         +logout() Future~void~
@@ -116,32 +242,74 @@ classDiagram
     class DespesaViewModel {
         +List~DespesaCollection~ despesas
         +bool isLoading
-        +String currentViagemId
+        +double totalGasto
         +carregarDespesas(viagemUuid) Future~void~
         +salvarDespesa(despesa, fotoPath) Future~bool~
-        +calcularMetricasViagem(viagem) MetricasConsumoViagem
+        +calcularMetricasConsumo(despesas) MetricasConsumoViagem
     }
 
     class MetricasConsumoViagem {
         +double totalLitros
+        +double totalLitrosArla
         +double kmPercorridoTotal
         +double mediaConsumoGeral
         +int totalAbastecimentos
     }
 
+    class CupomQrScannerModal {
+        -MobileScannerController _controller
+        +build(context) Widget
+    }
+
+    class SignaturePadWidget {
+        +SignaturePadController controller
+        +double height
+        +build(context) Widget
+    }
+
+    class SignaturePadController {
+        +bool isEmpty
+        +startStroke(point) void
+        +appendPoint(point) void
+        +undo() void
+        +clear() void
+        +exportPngBytes() Future~Uint8List~
+    }
+
+    class ViagemMetaPerformanceCard {
+        +ViagemCollection viagem
+        +MetricasConsumoViagem metricas
+        +build(context) Widget
+    }
+
+    class ViagemAcertoCard {
+        +ViagemCollection viagem
+        +List~DespesaCollection~ despesas
+        +build(context) Widget
+    }
+
     %% Relacionamentos
     LocalDatabase ..> ViagemCollection : gerencia
     LocalDatabase ..> DespesaCollection : gerencia
+    LocalDatabase ..> RotaMetaCollection : gerencia
+    LocalDatabase ..> JornadaDiariaCollection : gerencia
+    LocalDatabase ..> PontoGpsCollection : gerencia
+
     DespesaCollection --> ViagemCollection : viagemId
+    PontoGpsCollection --> ViagemCollection : viagemId
+    JornadaDiariaCollection --> ViagemCollection : viagemId
+    ViagemCollection --> RotaMetaCollection : rotaMetaId
 
     DioClient *-- AuthInterceptor : interceptor
     DioClient *-- TimeLoggingInterceptor : interceptor
 
     AuthService --> DioClient : http
     AuthViewModel --> AuthService : autentica
+    AuthViewModel --> LocalDatabase : openForUser
     HomeViewModel --> AuthViewModel : observa
     HomeViewModel --> LocalDatabase : le_dados
     HomeViewModel --> SyncService : escuta
+    HomeViewModel --> BackgroundLocationService : sincroniza_gps
 
     DespesaViewModel --> LocalDatabase : persiste
     DespesaViewModel --> SyncService : sincroniza
@@ -149,5 +317,17 @@ classDiagram
 
     SyncService --> DioClient : comunica
     SyncService --> LocalDatabase : atualiza
+    SyncService --> SyncBatchHelper : fatia_413
     SyncService --> StorageCleanerService : expurgo
     SyncService ..> PendingSyncSummary : emite
+
+    BackgroundLocationService --> LocalDatabase : salva_ponto_gps
+    BackgroundLocationService --> SyncService : dispara_sync
+
+    CupomOcrService --> CupomFiscalParser : parseOcrText
+    CupomQrScannerModal --> CupomFiscalParser : parseQrCode
+    SignaturePadWidget *-- SignaturePadController : controla
+    ViagemMetaPerformanceCard --> ViagemCollection : exibe_meta
+    ViagemMetaPerformanceCard --> MetricasConsumoViagem : compara
+    ViagemAcertoCard --> ViagemCollection : adiantamento
+    ViagemAcertoCard --> DespesaCollection : reembolso

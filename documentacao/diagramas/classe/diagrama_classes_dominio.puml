@@ -6,8 +6,9 @@ skinparam roundCorner 10
 skinparam shadowing false
 skinparam linetype ortho
 
-title **Diagrama de Classes de Domínio - Plataforma RotaRDV (Modelos & Entidades)**
+title **Diagrama de Classes de Domínio - Plataforma RotaRDV v2.1 (Modelos, Snapshots, RDV, Metas, GPS & Auditoria)**
 
+' ENUMS DE DOMÍNIO
 enum RoleUsuario {
   superAdmin
   admin
@@ -43,6 +44,43 @@ enum TipoDespesa {
   OUTROS
 }
 
+enum RegimeCarga {
+  C/C
+  V/C
+  V/V
+  CITY
+  OUTRO
+}
+
+enum OrigemLeitura {
+  MANUAL
+  QR_CODE
+  OCR
+}
+
+enum StatusAuditoriaDespesa {
+  pendente
+  aprovada
+  reprovada
+}
+
+enum TipoDiaJornada {
+  TRABALHO
+  FOLGA
+  ATESTADO
+  FERIAS
+  MANUTENCAO_BASE
+}
+
+enum StatusFechamentoRdv {
+  aberto
+  aguardando_assinatura_motorista
+  assinado_motorista
+  fechado
+  retificado
+}
+
+' VALUE OBJECTS / EMBEDDED SCHEMAS
 class Endereco <<(E,#FFAAAA) Embedded>> {
   +cep: String
   +logradouro: String
@@ -53,13 +91,56 @@ class Endereco <<(E,#FFAAAA) Embedded>> {
   +estado: String
 }
 
+class ConfiguracoesEmpresa <<(C,#FFCCAA) Embedded>> {
+  +timezone: String
+  +rdv: ConfigRdv
+  +combustivel: ConfigCombustivel
+  +rastreamento: ConfigRastreamento
+}
+
+class ConfigRdv <<(C,#FFCCAA) Embedded>> {
+  +dia_inicio_ciclo: Number
+  +refeicao_minima_minutos: Number
+  +interjornada_minima_minutos: Number
+  +max_direcao_continua_minutos: Number
+  +intervalo_direcao_minutos: Number
+  +intervalo_curto_apos_minutos: Number
+  +intervalo_curto_minutos: Number
+  +max_dias_sem_folga: Number
+  +velocidade_pista_seca_kmh: Number
+  +velocidade_pista_molhada_kmh: Number
+  +telefone_emergencia: String
+  +setor_emissor: String
+  +revisao_documento: String
+}
+
+class ConfigCombustivel <<(C,#FFCCAA) Embedded>> {
+  +tolerancia_bomba_reais: Number
+  +casas_decimais_valor_litro: Number
+  +exigir_numero_nota_abastecimento: Boolean
+  +exigir_comprovante_abastecimento: Boolean
+  +permitir_motorista_trocar_veiculo: Boolean
+  +configuracoes_eixos: List<Object>
+  +metas_gerais_por_regime: List<Object>
+}
+
+class ConfigRastreamento <<(C,#FFCCAA) Embedded>> {
+  +ativo: Boolean
+  +intervalo_segundos: Number
+  +distancia_minima_metros: Number
+  +precisao_maxima_metros: Number
+  +tolerancia_desvio_km_percentual: Number
+  +velocidade_alerta_kmh: Number
+  +tempo_minimo_parada_minutos: Number
+}
+
 class Reboque <<(R,#FFAAAA) Embedded>> {
   +modelo: String
   +placas: List<String>
   +ano_fabricacao: Number
 }
 
-class EmpresaVínculo <<(V,#FFAAAA) Embedded>> {
+class EmpresaVinculo <<(V,#FFAAAA) Embedded>> {
   +nome: String
   +cargo: String
 }
@@ -67,18 +148,120 @@ class EmpresaVínculo <<(V,#FFAAAA) Embedded>> {
 class UsuarioSnapshot <<(S,#FFAAAA) Embedded Snapshot>> {
   +nome: String
   +email: String
+  +rg: String
+  +cpf: String
+  +matricula: String
 }
 
 class VeiculoSnapshot <<(S,#FFAAAA) Embedded Snapshot>> {
   +placa: String
   +modelo: String
+  +numero_frota: String
+  +configuracao_eixos: String
+  +quantidade_eixos: Number
+  +capacidade_carga_m3: Number
   +reboque: Reboque
 }
 
+class Localidade <<(L,#FFAAAA) Embedded>> {
+  +local_nome: String
+  +cidade: String
+  +estado: String
+}
+
+class PontoIntermediario <<(L,#FFAAAA) Embedded>> {
+  +nome: String
+  +cidade: String
+  +estado: String
+}
+
+class TrechoViagem <<(T,#FFAAAA) Embedded>> {
+  +_id: String <<UUID v4>>
+  +data: Date
+  +origem_nome: String
+  +origem_cidade: String
+  +origem_estado: String
+  +destino_nome: String
+  +destino_cidade: String
+  +destino_estado: String
+  +capacidade_utilizada: Number
+  +unidade_carga: String
+  +produto: String
+  +numero_cte: String
+  +observacao: String
+}
+
+class MetaSnapshot <<(S,#FFAAAA) Embedded Snapshot>> {
+  +meta_km_l: Number
+  +km_padrao: Number
+  +litros_meta: Number
+  +origem_meta: String
+  +versao_tabela: String
+  +codigo_eixo: String
+  +regime_carga: String
+}
+
+class MetaPorEixo <<(M,#FFAAAA) Embedded>> {
+  +codigo_eixo: String
+  +meta_km_l: Number
+  +litros_meta: Number
+}
+
+class LocalizacaoGps <<(G,#A9DFBF) Embedded>> {
+  +latitude: Number
+  +longitude: Number
+  +precisao: Number
+}
+
+class AuditoriaDespesa <<(A,#D2B4DE) Embedded>> {
+  +avaliado_por: ObjectId
+  +avaliado_por_nome: String
+  +avaliado_em: Date
+  +motivo_reprovacao: String
+}
+
+class TempoEspera <<(J,#FAD7A0) Embedded>> {
+  +_id: String <<UUID v4>>
+  +hora_inicio: String
+  +hora_termino: String
+  +local: String
+  +observacao: String
+}
+
+class EventoDiario <<(J,#FAD7A0) Embedded>> {
+  +_id: String <<UUID v4>>
+  +local: String
+  +hora_inicio: String
+  +hora_termino: String
+  +categoria: String
+  +motivo: String
+  +despesa_id: String
+}
+
+class OcorrenciaRdv <<(J,#FAD7A0) Embedded>> {
+  +_id: String <<UUID v4>>
+  +local: String
+  +data_hora: Date
+  +descricao: String
+  +autorizado_por: String
+  +assinatura_autorizador_url: String
+}
+
+class RetificacaoHistorico <<(R,#FAD7A0) Embedded>> {
+  +versao: Number
+  +motivo: String
+  +retificado_por: ObjectId
+  +retificado_por_nome: String
+  +retificado_em: Date
+  +hash_anterior: String
+}
+
+' ENTIDADES PRINCIPAIS (COLLECTIONS MONGODB)
 class Empresa {
   +_id: ObjectId
   +nome_empresa: String
   +cnpj: String
+  +inscricao_estadual: String
   +email: String
   +telefone: String
   +endereco: Endereco
@@ -86,6 +269,8 @@ class Empresa {
   +foto_logo: String
   +admin_id: ObjectId
   +matriz_id: ObjectId
+  +herdar_configuracoes_matriz: Boolean
+  +configuracoes: ConfiguracoesEmpresa
   +createdAt: Date
   +updatedAt: Date
   --
@@ -101,14 +286,17 @@ class Usuario {
   +authProvider: String
   +cpf: String
   +cnh: String
+  +rg: String
+  +matricula: String
   +telefone: String
   +status: StatusUsuario
   +isAdmin: Boolean
   +role: RoleUsuario
   +foto_perfil: String
   +empresa_id: ObjectId
-  +empresa: EmpresaVínculo
+  +empresa: EmpresaVinculo
   +veiculo_id: ObjectId
+  +veiculos_autorizados: List<ObjectId>
   +email_verificado: Boolean
   +createdAt: Date
   +updatedAt: Date
@@ -120,9 +308,17 @@ class Veiculo {
   +_id: ObjectId
   +modelo: String
   +placa: String
+  +numero_frota: String
+  +configuracao_eixos: String
+  +quantidade_eixos: Number
+  +capacidade_carga_m3: Number
+  +capacidade_carga_litros: Number
+  +capacidade_carga_kg: Number
+  +ultimo_local_abastecimento: String
   +combustivel_preferencial: TipoCombustivel
   +status: String
   +capacidade_tanque: Number
+  +capacidade_arla: Number
   +ano_fabricacao: Number
   +km_atual: Number
   +reboque: Reboque
@@ -133,6 +329,27 @@ class Veiculo {
   +validarPlaca(): Boolean
 }
 
+class RotaMeta {
+  +_id: ObjectId
+  +empresa_id: ObjectId
+  +origem_cidade: String
+  +origem_estado: String
+  +origem_local: String
+  +unidade_produtora: String
+  +destino_cidade: String
+  +destino_estado: String
+  +destino_local: String
+  +regime_carga: RegimeCarga
+  +km_padrao: Number
+  +metas_por_eixo: List<MetaPorEixo>
+  +versao_tabela: String
+  +vigencia_inicio: Date
+  +observacoes: String
+  +status: String
+  +createdAt: Date
+  +updatedAt: Date
+}
+
 class Viagem {
   +_id: String <<UUID v4>>
   +usuario_id: ObjectId
@@ -141,11 +358,20 @@ class Viagem {
   +veiculo_id: ObjectId
   +veiculo_snapshot: VeiculoSnapshot
   +origem: Localidade
+  +ponto_intermediario: PontoIntermediario
   +destino: Localidade
+  +regime_carga: RegimeCarga
+  +capacidade_utilizada: Number
+  +unidade_carga: String
+  +local_km_anterior: String
+  +trechos: List<TrechoViagem>
+  +rota_meta_id: ObjectId
+  +meta_snapshot: MetaSnapshot
   +data_inicio: Date
   +data_fim: Date
   +km_inicial: Number
   +km_final: Number
+  +valor_adiantamento: Number
   +descricao: String
   +status: StatusViagem
   +createdAt: Date
@@ -155,20 +381,23 @@ class Viagem {
   +estaEmAndamento(): Boolean
 }
 
-class Localidade <<(L,#FFAAAA) Embedded>> {
-  +cidade: String
-  +estado: String
-}
-
-abstract class Despesa <<(M, #FFDD88) Base Mongoose Document>> {
+abstract class Despesa <<(M,#FFDD88) Base Mongoose Document>> {
   +_id: String <<UUID v4>>
   +viagem_id: String
   +tipo: TipoDespesa
   +valor_total: Number
   +data: Date
   +local: String
+  +numero_nota: String
+  +chave_nfe: String
+  +cnpj_fornecedor: String
+  +origem_leitura: OrigemLeitura
+  +localizacao: LocalizacaoGps
   +descricao: String
   +foto_anexo: String
+  +pago_pelo_motorista: Boolean
+  +status_auditoria: StatusAuditoriaDespesa
+  +auditoria: AuditoriaDespesa
   +createdAt: Date
   +updatedAt: Date
   --
@@ -180,6 +409,7 @@ class DespesaAbastecimento {
   +valor_litro: Number
   +tipo_combustivel: TipoCombustivel
   +km_atual: Number
+  +tanque_cheio: Boolean
   --
   +validarKmMinimo(kmInicialViagem): Boolean
   +calcularPrecoTotal(): Number
@@ -198,35 +428,144 @@ class DespesaPedagio {
 }
 
 class DespesaOutros {
-  // Mantém atributos da classe base
 }
 
-' Relacionamentos Estruturais
+class JornadaDiaria {
+  +_id: String <<UUID v4>>
+  +empresa_id: ObjectId
+  +usuario_id: ObjectId
+  +veiculo_id: ObjectId
+  +veiculo_snapshot: VeiculoSnapshot
+  +viagem_id: String
+  +data_referencia: String <<YYYY-MM-DD>>
+  +ciclo_referencia: String <<YYYY-MM>>
+  +tipo_dia: TipoDiaJornada
+  +cidade_folga: String
+  +inicio_jornada: Object
+  +refeicao: Object
+  +pernoite: Object
+  +tempo_espera: List<TempoEspera>
+  +eventos: List<EventoDiario>
+  +ocorrencias: List<OcorrenciaRdv>
+  +observacoes: String
+  +fechamento_rdv_id: ObjectId
+  +createdAt: Date
+  +updatedAt: Date
+}
+
+class FechamentoRdv {
+  +_id: ObjectId
+  +empresa_id: ObjectId
+  +usuario_id: ObjectId
+  +usuario_snapshot: UsuarioSnapshot
+  +veiculo_snapshot: VeiculoSnapshot
+  +ciclo_referencia: String <<YYYY-MM>>
+  +data_inicio_ciclo: Date
+  +data_fim_ciclo: Date
+  +status: StatusFechamentoRdv
+  +resumo_jornada: Object
+  +resumo_combustivel: Object
+  +hash_sha256: String
+  +snapshot_canonico_json: String
+  +assinatura_motorista: Object
+  +assinatura_empresa: Object
+  +versao_retificacao: Number
+  +motivo_retificacao: String
+  +historico_retificacoes: List<RetificacaoHistorico>
+  +createdAt: Date
+  +updatedAt: Date
+}
+
+class PontoGps {
+  +_id: String <<UUID v4>>
+  +viagem_id: String
+  +usuario_id: ObjectId
+  +empresa_id: ObjectId
+  +latitude: Number
+  +longitude: Number
+  +precisao: Number
+  +velocidade_kmh: Number
+  +altitude: Number
+  +heading: Number
+  +capturado_em: Date
+  +createdAt: Date
+  +updatedAt: Date
+}
+
+class AuditLog <<(L,#D2B4DE) Append-Only>> {
+  +_id: ObjectId
+  +empresa_id: ObjectId
+  +ator_id: ObjectId
+  +ator_nome: String
+  +ator_role: String
+  +acao: String
+  +entidade: String
+  +entidade_id: String
+  +antes: Mixed
+  +depois: Mixed
+  +motivo: String
+  +ip: String
+  +user_agent: String
+  +createdAt: Date
+}
+
+' RELACIONAMENTOS ESTRUTURAIS MULTI-TENANT
 Empresa "0..1" <-- "0..*" Empresa : matriz_filiais
 Empresa "1" *-- "1" Endereco : possui
+Empresa "1" *-- "1" ConfiguracoesEmpresa : politicas
+ConfiguracoesEmpresa "1" *-- "1" ConfigRdv : rdv
+ConfiguracoesEmpresa "1" *-- "1" ConfigCombustivel : combustivel
+ConfiguracoesEmpresa "1" *-- "1" ConfigRastreamento : rastreamento
 Empresa "1" o-- "0..1" Usuario : admin_responsavel
 Empresa "1" <-- "0..*" Usuario : vinculada_a
 Empresa "1" <-- "0..*" Veiculo : pertence_a
 Empresa "1" <-- "0..*" Viagem : tenant_viagem
+Empresa "1" <-- "0..*" RotaMeta : quadro_metas
+Empresa "1" <-- "0..*" JornadaDiaria : tenant_jornada
+Empresa "1" <-- "0..*" FechamentoRdv : tenant_rdv
+Empresa "1" <-- "0..*" PontoGps : tenant_gps
+Empresa "1" <-- "0..*" AuditLog : tenant_auditoria
 
+' FROTA, ROTAS E VIAGENS
 Veiculo "1" *-- "0..1" Reboque : carreta_conjunto
-Usuario "1" o-- "0..1" Veiculo : veiculo_padrao
-Usuario "1" *-- "0..1" EmpresaVínculo : detalhes_cargo
+Usuario "1" o-- "0..*" Veiculo : veiculo_padrao / autorizados
+Usuario "1" *-- "0..1" EmpresaVinculo : detalhes_cargo
+RotaMeta "1" *-- "0..*" MetaPorEixo : metas_por_eixo
 
 Viagem "1" *-- "1" UsuarioSnapshot : congela_snapshot
 Viagem "1" *-- "1" VeiculoSnapshot : congela_snapshot
-Viagem "1" *-- "1" Localidade : origem
-Viagem "1" *-- "1" Localidade : destino
+Viagem "1" *-- "2" Localidade : origem / destino
+Viagem "1" *-- "0..1" PontoIntermediario : ponto_intermediario
+Viagem "1" *-- "0..*" TrechoViagem : trechos
+Viagem "1" *-- "0..1" MetaSnapshot : congela_meta
 Viagem "0..*" --> "1" Usuario : motorista_executor
 Viagem "0..*" --> "1" Veiculo : caminhao_utilizado
+Viagem "0..*" --> "0..1" RotaMeta : rota_oficial
 
+' DESPESAS E DISCRIMINATORS (Single Collection Inheritance)
 Despesa "0..*" --> "1" Viagem : pertence_a
-
-' Herança / Mongoose Discriminators (Single Collection Inheritance)
+Despesa "1" *-- "0..1" LocalizacaoGps : coordenadas_gps
+Despesa "1" *-- "0..1" AuditoriaDespesa : conferencia
 Despesa <|-- DespesaAbastecimento : <<discriminator>> "ABASTECIMENTO"
 Despesa <|-- DespesaAlimentacao : <<discriminator>> "ALIMENTACAO"
 Despesa <|-- DespesaManutencao : <<discriminator>> "MANUTENCAO"
 Despesa <|-- DespesaPedagio : <<discriminator>> "PEDAGIO"
 Despesa <|-- DespesaOutros : <<discriminator>> "OUTROS"
+
+' DIÁRIO DE BORDO CLT, RDV, TELEMETRIA E AUDITORIA
+JornadaDiaria "0..*" --> "1" Usuario : motorista
+JornadaDiaria "0..*" --> "0..1" Veiculo : veiculo
+JornadaDiaria "0..*" --> "0..1" Viagem : viagem_vinculada
+JornadaDiaria "0..*" --> "0..1" FechamentoRdv : fechamento_ciclo
+JornadaDiaria "1" *-- "0..*" TempoEspera : esperas
+JornadaDiaria "1" *-- "0..*" EventoDiario : eventos
+JornadaDiaria "1" *-- "0..*" OcorrenciaRdv : ocorrencias
+
+FechamentoRdv "0..*" --> "1" Usuario : motorista
+FechamentoRdv "1" *-- "0..*" RetificacaoHistorico : retificacoes
+
+PontoGps "0..*" --> "1" Viagem : trilha_gps
+PontoGps "0..*" --> "1" Usuario : capturado_por
+AuditLog "0..*" --> "1" Usuario : ator
 
 @enduml

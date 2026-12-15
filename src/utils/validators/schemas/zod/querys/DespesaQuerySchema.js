@@ -33,6 +33,13 @@ export const DespesaQuerySchema = z.object({
     tipo_combustivel: z
         .enum(["DIESEL_S10", "DIESEL_S500", "GASOLINA", "ETANOL", "ARLA_32", "OUTRO"])
         .optional(),
+    status_auditoria: z
+        .enum(["pendente", "aprovada", "reprovada"])
+        .optional(),
+    numero_nota: z
+        .string()
+        .optional()
+        .transform((val) => val?.trim()),
     sem_comprovante: z
         .preprocess((val) => {
             if (val === 'true' || val === true || val === '1' || val === 1) return true;

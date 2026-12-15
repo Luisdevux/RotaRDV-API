@@ -5,27 +5,46 @@ skinparam roundCorner 8
 skinparam shadowing false
 skinparam sequenceMessageAlign center
 
-title **Diagrama de Sequência UML: Lançamento de Despesa com Discriminators e Upload de Comprovante (RotaRDV)**
+title **Diagrama de Sequência UML: Lançamento de Despesa (QR Code / OCR offline), Validação de Chave NF-e e Upload de Comprovante (RotaRDV v2.1)**
 
 actor "Motorista Rodoviário" as User #LightGreen
-participant "App Mobile Flutter\n(Câmera & IsarDB)" as Mobile #LightBlue
+participant "App Mobile Flutter\n(Câmera, QR/OCR & IsarDB)" as Mobile #LightBlue
 participant "API Gateway\n(Express / DespesaController)" as Controller #LightYellow
 participant "DespesaService" as Service #LightCyan
+participant "ChaveNfeHelper\n(Módulo 11)" as Chave #Lavender
 participant "UploadService" as Upload #LightGray
 participant "Sharp & DOMPurify\n(Optimizer Pipeline)" as Optimizer #Wheat
 participant "Garage S3 Storage\n(Object Storage)" as S3 #PeachPuff
 participant "MongoDB\n(Coleção: despesas)" as Mongo #PeachPuff
 
-== Etapa 1: Registro da Despesa com Discriminator (JSON) ==
+== Etapa 0 (opcional): Preenchimento Automático Offline do Cupom Fiscal ==
 
-User -> Mobile: Preenche Tipo (ex: ABASTECIMENTO), Valor, Data, Litros e KM Atual
+User -> Mobile: Toca em "Ler QR Code" ou tira foto do cupom
 activate Mobile
+alt Leitura de QR Code (NFC-e v1/v2, SAT CF-e, DANFE 44 dígitos)
+    Mobile -> Mobile: CupomFiscalParser extrai chave de acesso,\nvalor total, data e CNPJ do emitente
+else OCR on-device (Google ML Kit, sem internet)
+    Mobile -> Mobile: CupomOcrService reconhece texto e sugere\nvalor, data, CNPJ e chave de acesso
+end
+Mobile --> User: Campos sugeridos (motorista confirma ou corrige)
+deactivate Mobile
 
-Mobile -> Mobile: Salva registro no IsarDB local com statusSincronizacao: 'criado'
-Mobile -> Controller: POST /despesas { viagem_id, tipo: 'ABASTECIMENTO', valor_total, litros, km_atual, ... }
+== Etapa 1: Registro Local e Envio da Despesa (Discriminator) ==
+
+User -> Mobile: Confirma Tipo (ex: ABASTECIMENTO), Valor, Data, Litros e KM Atual
+activate Mobile
+Mobile -> Mobile: Carimbo geográfico passivo (latitude/longitude) se a viagem\nestiver com GPS ativo — nunca bloqueia o lançamento
+Mobile -> Mobile: Salva no IsarDB com syncStatus pendente (offline-first)
+
+note over Mobile, Controller
+  O envio ocorre pelo POST /sync/push em lotes quando houver rede
+  (ver diagrama de sincronização). O fluxo abaixo mostra as mesmas
+  regras de domínio aplicadas também pelo endpoint REST /despesas.
+end note
+
+Mobile -> Controller: POST /despesas { viagem_id, tipo, valor_total, chave_nfe?,\norigem_leitura?, latitude?, longitude?, litros, km_atual, ... }
 activate Controller
-
-Controller -> Controller: Validar Bearer JWT e DespesaSchema (Zod)
+Controller -> Controller: AuthMiddleware (JWT HS256) + NoSqlSanitize + DespesaSchema (Zod)
 Controller -> Service: criar(dados, req)
 activate Service
 
@@ -34,77 +53,80 @@ activate Mongo
 Mongo --> Service: Viagem encontrada
 deactivate Mongo
 
-Service -> Service: Validar Regras de Domínio:\n1. Usuário é o dono da viagem ou gestor da empresa\n2. Viagem está 'em_andamento'\n3. dataDespesa >= viagem.data_inicio\n4. Se ABASTECIMENTO: km_atual >= viagem.km_inicial
+Service -> Service: Regras de domínio:\n1. Usuário dono da viagem ou gestor da mesma empresa\n2. Viagem 'em_andamento'\n3. data_despesa >= viagem.data_inicio\n4. Se ABASTECIMENTO: km_atual >= viagem.km_inicial
 
-Service -> Mongo: DespesaAbastecimento.create(dados) [Instancia Discriminator 'ABASTECIMENTO']
+opt chave_nfe informada
+    Service -> Chave: parseChaveNfe(chave)
+    activate Chave
+    Chave --> Service: Chave válida (DV Módulo 11) + número da nota e CNPJ extraídos
+    deactivate Chave
+    Service -> Mongo: findOne({ chave_nfe, empresa_id })
+    activate Mongo
+    Mongo --> Service: Nenhuma duplicata
+    deactivate Mongo
+    note right of Service
+      Chave inválida → HTTP 400
+      Cupom já lançado → HTTP 409
+    end note
+end
+
+Service -> Mongo: DespesaAbastecimento.create(dados) [Discriminator 'ABASTECIMENTO']
 activate Mongo
 Mongo --> Service: Despesa persistida com UUID v4
 deactivate Mongo
 
-Service --> Controller: Despesa Criada
+Service --> Controller: Despesa criada
 deactivate Service
 Controller --> Mobile: HTTP 201 Created { despesa }
 deactivate Controller
-
-Mobile -> Mobile: Atualiza status da despesa para 'sincronizado' no IsarDB
-Mobile --> User: Exibe comprovante pendente de foto
+Mobile -> Mobile: Marca a despesa como 'sincronizado' no IsarDB
 deactivate Mobile
 
-== Etapa 2: Captura e Upload Desacoplado do Comprovante Físico (Multipart/Form-Data) ==
+== Etapa 2: Upload Desacoplado do Comprovante Físico (multipart/form-data) ==
 
-User -> Mobile: Tira foto da Nota Fiscal / Cupom do Posto
+User -> Mobile: Tira foto da nota fiscal / cupom
 activate Mobile
-
-Mobile -> Mobile: Salva arquivo físico em /comprovantes/comprovante_{uuid}.jpg
-Mobile -> Controller: POST /despesas/:id/foto (Header: multipart/form-data)
+Mobile -> Mobile: Salva arquivo em /comprovantes/comprovante_{uuid}.jpg
+Mobile -> Controller: POST /despesas/:id/foto (multipart/form-data)
 activate Controller
-
-Controller -> Controller: AuthMiddleware: Validar JWT Bearer
+Controller -> Controller: AuthMiddleware: valida JWT Bearer
 Controller -> Service: fotoUpload(despesaId, file, req)
 activate Service
 
-Service -> Mongo: Despesa.findById(despesaId)
-activate Mongo
-Mongo --> Service: Despesa
-deactivate Mongo
-
 Service -> Upload: substituirImagem(file, urlAntiga, { width: 1920, quality: 80 })
 activate Upload
+Upload -> Upload: Validação em camadas:\n1. Extensão (.jpg, .jpeg, .png, .svg)\n2. MIME type declarado\n3. Tamanho máximo\n4. Magic bytes reais (JPEG FF D8 FF / PNG 89 50 4E 47)
 
-Upload -> Upload: Dupla Validação:\n1. Extensão (.jpg, .jpeg, .png, .svg)\n2. MIME Type Real (image/jpeg, etc.)\n3. Tamanho bruto <= 50MB
-
-alt Arquivo Rasterizado (JPEG / PNG)
+alt Imagem rasterizada (JPEG / PNG)
     Upload -> Optimizer: sharp(buffer).resize(1920).jpeg({ quality: 80, mozjpeg: true })
     activate Optimizer
-    Optimizer --> Upload: Buffer de imagem otimizado e comprimido
+    Optimizer --> Upload: Buffer otimizado
     deactivate Optimizer
-else Arquivo Vetorial (SVG)
-    Upload -> Optimizer: DOMPurify.sanitize(svgString) [Remove scripts maliciosos XSS]
+else Vetorial (SVG)
+    Upload -> Optimizer: DOMPurify.sanitize(svg) [remove scripts / XSS]
     activate Optimizer
-    Optimizer --> Upload: Buffer SVG sanitizado
+    Optimizer --> Upload: SVG sanitizado
     deactivate Optimizer
 end
 
 Upload -> S3: PutObjectCommand(bucket, fileName, buffer, contentType)
 activate S3
-S3 --> Upload: 200 OK (Objeto armazenado)
+S3 --> Upload: 200 OK
 deactivate S3
-
-Upload --> Service: { url: "https://storage.rotardv.com.br/bucket/uuid.jpeg" }
+Upload --> Service: { url }
 deactivate Upload
 
-Service -> Mongo: Despesa.updateOne({ _id: despesaId }, { foto_anexo: url })
+Service -> Mongo: Despesa.updateOne({ _id }, { foto_anexo: url })
 activate Mongo
 Mongo --> Service: OK
 deactivate Mongo
-
 Service --> Controller: { url }
 deactivate Service
 Controller --> Mobile: HTTP 200 OK { foto_anexo: url }
 deactivate Controller
 
 Mobile -> Mobile: Atualiza fotoAnexoUrl no IsarDB e zera pendência local
-Mobile --> User: Exibe miniatura do comprovante anexado com sucesso
+Mobile --> User: Miniatura do comprovante anexado
 deactivate Mobile
 
 @enduml

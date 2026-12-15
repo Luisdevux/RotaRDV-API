@@ -47,7 +47,7 @@ class TokenUtil {
 
     decodePasswordRecoveryToken(token, secret) {
         return new Promise((resolve, reject) => {
-            jwt.verify(token, secret, (err, decoded) => {
+            jwt.verify(token, secret, { algorithms: ['HS256'] }, (err, decoded) => {
                 if (err) return reject(err);
                 resolve(decoded.id);
             });

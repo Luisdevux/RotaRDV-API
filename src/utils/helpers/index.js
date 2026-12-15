@@ -10,4 +10,16 @@ export { default as ensurePermission } from './PermissionHelper.js';
 export { default as asyncWrapper } from '../../middlewares/asyncWrapper.js';
 export { default as DateHelper } from './DateHelper.js';
 export { default as EmailHelper } from '../EmailHelper.js';
-export { default as ValidationHelper } from './ValidationHelper.js';
+export { default as ValidationHelper, escapeRegex } from './ValidationHelper.js';
+export {
+    getDefaultEmpresaConfiguracoes,
+    mergeDeepConfig,
+    resolverConfiguracoesEmpresa,
+    calcularCicloReferencia,
+    obterIntervaloCiclo,
+} from './EmpresaConfigHelper.js';
+export {
+    sanitizarChaveNfe,
+    isValidChaveNfe,
+    parseChaveNfe,
+} from './ChaveNfeHelper.js';
