@@ -4,7 +4,7 @@ skinparam defaultFontName Arial
 skinparam roundCorner 8
 skinparam shadowing false
 
-title **Diagrama de Atividades UML: Motor de Sincronização Offline-First e Ciclo de Vida Local**
+title **Diagrama de Atividades UML: Motor de Sincronização Offline-First v2.1 (Lotes ≤ 100 KiB, HTTP 413 e Pull Paginado)**
 
 |#E8F8F5|Conectividade / Sistema Operacional|
 |#EBF5FB|SyncService (Mobile Flutter)|
@@ -18,7 +18,7 @@ start
 :Dispara evento de conectividade (ConnectivityResult);
 
 |SyncService (Mobile Flutter)|
-:Aguardar 1000ms para estabilização da placa de rede;
+:Aguardar estabilização da interface de rede;
 if (Já existe sincronização em andamento?) then (sim)
   :Ignorar chamada concorrente;
   stop
@@ -27,25 +27,31 @@ else (não)
 endif
 
 |Isar Database (Local)|
-:Consultar viagens e despesas pendentes (syncStatus != 'sincronizado');
+:Consultar pendências (syncStatus != 'sincronizado')\nviagens → despesas → jornadas → pontos_gps;
 |SyncService (Mobile Flutter)|
 if (Existem registros pendentes para Push?) then (sim)
-  :Montar lote JSON com flags 'is_deleted';
-  |API Gateway & SyncService (Backend)|
-  :Receber POST /sync/push;
-  :Autenticar condutor via JWT;
-  :Construir operações em lote de viagens;
-  |MongoDB Server & Storage|
-  :Executar Viagem.bulkWrite(ordered: false);
-  |API Gateway & SyncService (Backend)|
-  :Construir operações de despesas do motorista;
-  |MongoDB Server & Storage|
-  :Executar Despesa.collection.bulkWrite(ordered: false);
-  |API Gateway & SyncService (Backend)|
-  :Retorna HTTP 200 OK com contadores;
-  |Isar Database (Local)|
-  :Deletar fisicamente registros com is_deleted;
-  :Atualizar status dos demais para 'sincronizado';
+  :Fatiar registros em lotes de até ~90 KiB (SyncBatchHelper);
+  while (Há lotes a enviar?) is (sim)
+    |API Gateway & SyncService (Backend)|
+    :Receber POST /sync/push;
+    if (Corpo > SYNC_PUSH_MAX_BYTES (100 KiB)?) then (sim)
+      :Retorna HTTP 413 + header X-Sync-Max-Bytes;
+      |SyncService (Mobile Flutter)|
+      :Recalibra orçamento e divide o lote ao meio;
+    else (não)
+      |API Gateway & SyncService (Backend)|
+      :Autenticar condutor via JWT (HS256);
+      :Validar isolamento por usuário/empresa e chave NF-e (Mod 11 + dedup);
+      |MongoDB Server & Storage|
+      :Executar bulkWrite(ordered: false) por entidade;
+      |API Gateway & SyncService (Backend)|
+      :Retorna HTTP 200 OK com aceitos/rejeitados;
+      |Isar Database (Local)|
+      :Deletar fisicamente registros com is_deleted aceitos;
+      :Atualizar status dos aceitos para 'sincronizado';
+    endif
+    |SyncService (Mobile Flutter)|
+  endwhile (não)
 else (não)
   :Pular fase de Push;
 endif
@@ -57,7 +63,7 @@ while (Há fotos pendentes?) is (sim)
   if (Arquivo físico existe no disco?) then (sim)
     |API Gateway & SyncService (Backend)|
     :Enviar POST /despesas/:id/foto (multipart);
-    :Comprimir via Sharp (mozjpeg 80%);
+    :Validar magic bytes e comprimir via Sharp (mozjpeg 80%);
     |MongoDB Server & Storage|
     :Salvar binário no Garage S3;
     :Atualizar 'foto_anexo' no MongoDB;
@@ -72,26 +78,28 @@ while (Há fotos pendentes?) is (sim)
 endwhile (não)
 
 |SyncService (Mobile Flutter)|
-:Recuperar 'last_sync_timestamp' do SharedPreferences;
-|API Gateway & SyncService (Backend)|
-:Chamar GET /sync/pull?updatedAfter={timestamp};
-|MongoDB Server & Storage|
-:Consultar viagens e despesas com updatedAt > timestamp;
-|API Gateway & SyncService (Backend)|
-:Retornar HTTP 200 OK com coleções delta e dados do veículo;
-|Isar Database (Local)|
-:Upsert de viagens e despesas no IsarDB;
-:Atualizar veículo vinculado do condutor;
+:Recuperar 'last_sync_timestamp' local;
+repeat
+  |API Gateway & SyncService (Backend)|
+  :GET /sync/pull?updatedAfter&limit&cursor;
+  :Validar updatedAfter (HTTP 400 se inválido) e limitar 'limit'\n(SYNC_PULL_DEFAULT_LIMIT / SYNC_PULL_MAX_LIMIT);
+  |MongoDB Server & Storage|
+  :Consulta keyset ordenada por { updatedAt, _id } (limit + 1);
+  |API Gateway & SyncService (Backend)|
+  :Retorna página { viagens, despesas, jornadas, server_time,\npagination: { has_more, next_cursor } };
+  |Isar Database (Local)|
+  :Upsert dos registros recebidos no IsarDB;
+  |SyncService (Mobile Flutter)|
+repeat while (has_more e next_cursor inédito?) is (sim)
+->não;
 
-|SyncService (Mobile Flutter)|
-:Gravar novo 'last_sync_timestamp' com data atual do servidor;
+:Gravar 'last_sync_timestamp' = server_time da 1ª página;
 
 :Acionar StorageCleanerService;
 |Isar Database (Local)|
-:Buscar despesas com foto sincronizada na nuvem com mais de 15 dias;
+:Buscar fotos já sincronizadas de viagens concluídas há mais de 15 dias;
 |SyncService (Mobile Flutter)|
 :Deletar arquivos locais antigos (/comprovantes/*.jpg);
-:Liberar espaço em disco no smartphone;
 :Notificar UI (syncEventNotifier.value++);
 :Liberar lock (isSyncing = false);
 stop

@@ -36,8 +36,21 @@ const despesaSchemas = {
                 type: "string",
                 description: "URL da foto (S3) anexa"
             },
-            // Identificação Fiscal, Pagador & Auditoria
+            // Identificação Fiscal, Leitura OCR/QR, GPS, Pagador & Auditoria
             numero_nota: { type: "string", example: "829119", description: "Número da nota ou cupom fiscal" },
+            chave_nfe: { type: "string", example: "11261211222333000181650010003826331123456789", description: "Chave de acesso NF-e/NFC-e/SAT (44 dígitos validados via Módulo 11; bloqueia duplicidade na empresa)" },
+            cnpj_fornecedor: { type: "string", example: "11222333000181", description: "CNPJ do emitente extraído via QR Code ou OCR" },
+            origem_leitura: { type: "string", enum: ["MANUAL", "QR_CODE", "OCR"], default: "MANUAL", description: "Origem do preenchimento do lançamento" },
+            localizacao: {
+                type: "object",
+                nullable: true,
+                description: "Carimbo GPS opcional no momento do registro para cruzamento na auditoria de rota",
+                properties: {
+                    latitude: { type: "number", example: -8.7619 },
+                    longitude: { type: "number", example: -63.9039 },
+                    precisao: { type: "number", nullable: true, example: 12.0 }
+                }
+            },
             pago_pelo_motorista: { type: "boolean", default: false, description: "Indica se o motorista pagou com recursos próprios (entra no acerto/reembolso da viagem)" },
             status_auditoria: { type: "string", enum: ["pendente", "aprovada", "reprovada"], example: "pendente", description: "Definido exclusivamente pela auditoria (sempre nasce pendente)" },
             // Campos de Abastecimento

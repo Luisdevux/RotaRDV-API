@@ -44,7 +44,7 @@ const viagemSchemas = {
             origem: {
                 type: "object",
                 properties: {
-                    local_nome: { type: "string", example: "Base Ipiranga" },
+                    local_nome: { type: "string", example: "Base Porto Velho" },
                     cidade: { type: "string", example: "Porto Velho" },
                     estado: { type: "string", example: "RO" }
                 }
@@ -53,7 +53,7 @@ const viagemSchemas = {
                 type: "object",
                 nullable: true,
                 properties: {
-                    nome: { type: "string", example: "FS Sorriso" },
+                    nome: { type: "string", example: "Terminal de Carga" },
                     cidade: { type: "string" },
                     estado: { type: "string" }
                 }
@@ -87,7 +87,7 @@ const viagemSchemas = {
             },
             trechos: {
                 type: "array",
-                description: "Múltiplos trechos/fretes realizados dentro do ciclo (Verso Doc 38)",
+                description: "Múltiplos trechos/fretes realizados dentro do ciclo",
                 items: { type: "object" }
             },
             data_inicio: { type: "string", format: "date-time", example: "2025-01-16T08:00:00.000Z" },

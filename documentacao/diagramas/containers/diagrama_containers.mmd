@@ -1,31 +1,55 @@
 C4Container
     title Diagrama de Containers (C4 Model - Nível 2) - Plataforma RotaRDV
 
-    Person(motorista, "Motorista Rodoviário", "Condutor em trânsito; opera viagens e despesas offline na cabine.")
+    Person(motorista, "Motorista Rodoviário", "Opera viagens, despesas (QR/OCR), GPS e Diário de Bordo RDV offline na cabine.")
+    Person(gestor, "Gestor / Administrador", "Audita despesas, analisa rotas no mapa Leaflet, gerencia frota e fecha ciclos RDV.")
 
-    Container_Boundary(c_client, "Ambiente Móvel (Borda)")
-        Container(mobile_app, "App Móvel RotaRDV", "Flutter / Dart / Dio", "Interface MVVM e sincronização.")
-        ContainerDb(isar_db, "Banco Embarcado", "Isar Database (NoSQL)", "Persistência offline (latência zero ms).")
+    Container_Boundary(c_client, "Ambiente Móvel (Borda Offline-First)") {
+        Container(mobile_app, "App Móvel RotaRDV", "Flutter / Dart / Dio / ML Kit", "MVVM, GPS background, QR/OCR Mód. 11, assinatura PNG e Sync adaptativo.")
+        ContainerDb(isar_db, "Banco Embarcado", "Isar Database (NoSQL)", "Persistência local por usuário (5 coleções, latência zero ms).")
+    }
+
+    Container_Boundary(c_browser, "Estação Web Gerencial") {
+        Container(web_browser, "Navegador Web", "React 19 / Leaflet 1.9.4 / jsPDF", "Dashboards, auditoria, mapa de rota e sessão via Cookie HttpOnly.")
+    }
+
+    System_Ext(cf_edge, "Cloudflare Edge", "WAF / DNS / Proxy Anycast — Proteção DDoS e terminação SSL/TLS.")
+
+    Container_Boundary(c_k3s, "Cluster Kubernetes (K3s na Oracle Cloud ARM64)") {
+        Container(cf_tunnel, "Cloudflare Tunnel", "cloudflared (kube-system)", "Túnel outbound Zero Trust sem portas públicas na OCI.")
+        Container(traefik, "Traefik Ingress", "Traefik v2 (kube-system)", "Roteador HTTP/HTTPS por Host Header no cluster.")
+        Container(painel_web, "Painel Web & BFF", "Next.js 15 / NextAuth (rotardv-prod)", "SSR, RBAC, sessão Cookie HttpOnly e proxy /api/proxy/*.")
+        Container(backend_api, "API RESTful RotaRDV", "Node.js 22 / Express 5.2 (rotardv-prod)", "Domínio, JWT HS256, Sync 100 KiB, GPS Haversine, CLT/SHA-256 e Sharp.")
+        ContainerDb(mongodb, "Banco de Aplicação", "MongoDB 8 (rotardv-prod)", "StatefulSet NoSQL com PVC local-path (11 coleções).")
+    }
+
+    System_Ext(garage_s3, "Garage Cloud S3", "s3.fslab.dev — Comprovantes, perfis, logos e assinaturas PNG RDV.")
+    System_Ext(google_auth, "Google Identity", "Google OAuth 2.0 — Validação federada de identidade.")
+    System_Ext(hermes, "Serviço Hermes Mailer", "API HTTPS + Webhook — E-mails transacionais e rotação de chave.")
+    System_Ext(osm, "OpenStreetMap Tiles", "Tiles cartográficos HTTPS para visualização de trilha GPS no Leaflet.")
+
     UpdateBoundaryStyle(c_client, $bgColor="#e8f8f5", $fontColor="#212529", $borderColor="#27ae60")
-
-    System_Ext(cf_edge, "Cloudflare Edge", "WAF / DNS / Proxy Anycast", "Proteção DDoS e terminação SSL/TLS.")
-
-    Container_Boundary(c_k3s, "Cluster Kubernetes (K3s na Oracle Cloud ARM64)")
-        Container(cf_tunnel, "Cloudflare Tunnel", "cloudflared (kube-system)", "Túnel outbound seguro Zero Trust.")
-        Container(traefik, "Traefik Ingress", "Traefik v2 (kube-system)", "Roteador interno do cluster HTTP.")
-        Container(backend_api, "API RESTful RotaRDV", "Node.js 22 / Express 5.2 (rotardv-prod)", "Regras de negócio, Zod, RBAC e SyncEngine.")
-        ContainerDb(mongodb, "Banco de Aplicação", "MongoDB 7.0 (rotardv-prod)", "StatefulSet NoSQL com volume local-path.")
+    UpdateBoundaryStyle(c_browser, $bgColor="#f4ecf7", $fontColor="#212529", $borderColor="#8e44ad")
     UpdateBoundaryStyle(c_k3s, $bgColor="#ebf5fb", $fontColor="#212529", $borderColor="#2980b9")
 
-    System_Ext(garage_s3, "Storage Institucional", "Garage Cloud S3 (s3.fslab.dev)", "Armazenamento de fotos de comprovantes fiscais.")
-    System_Ext(google_auth, "Google Identity", "Google OAuth 2.0", "Validação federada de credenciais de login.")
-
-    Rel(motorista, mobile_app, "Opera rotas e despesas", "App Nativo")
+    Rel(motorista, mobile_app, "Opera rotas, despesas e RDV", "App Nativo")
     Rel(mobile_app, isar_db, "Lê/Grava localmente", "Isar IPC")
-    Rel(mobile_app, cf_edge, "Sincroniza Push/Pull e fotos", "HTTPS")
+    Rel(mobile_app, cf_edge, "Sync Push/Pull e uploads", "HTTPS / Bearer JWT")
+
+    Rel(gestor, web_browser, "Gerencia frota e auditoria", "HTTPS")
+    Rel(web_browser, cf_edge, "Acessa painel e /api/proxy/*", "HTTPS / Cookie HttpOnly")
+    Rel(web_browser, osm, "Carrega tiles de mapa", "HTTPS / Leaflet")
+
     Rel(cf_edge, cf_tunnel, "Túnel Outbound Criptografado", "Cloudflare Tunnel")
     Rel(cf_tunnel, traefik, "Entrega interna", "HTTP (Porta 80)")
-    Rel(traefik, backend_api, "Roteia rotardv-api", "ClusterIP (Porta 5040)")
+    Rel(traefik, painel_web, "Roteia rotardv.*", "ClusterIP (Porta 3000)")
+    Rel(traefik, backend_api, "Roteia rotardv-api.*", "ClusterIP (Porta 5040)")
+
+    Rel(painel_web, backend_api, "Proxy BFF autenticado", "HTTP Interno ClusterIP")
+    Rel(painel_web, google_auth, "Login social web", "HTTPS / OAuth 2.0")
+
     Rel(backend_api, mongodb, "Persistência NoSQL", "TCP (Porta 27017)")
-    Rel(backend_api, garage_s3, "Upload fotos com TLS", "S3 SigV4 (Porta 443)")
+    Rel(backend_api, garage_s3, "Upload mídia e assinaturas", "S3 SigV4 TLS (443)")
     Rel(backend_api, google_auth, "Valida idToken", "HTTPS / OAuth 2.0")
+    Rel(backend_api, hermes, "Envia e-mails transacionais", "HTTPS REST API")
+    Rel(hermes, cf_edge, "Rotação de API Key", "POST /webhook/hermes")

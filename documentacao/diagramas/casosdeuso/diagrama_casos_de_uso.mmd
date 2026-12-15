@@ -1,31 +1,35 @@
 flowchart LR
-    %% Atores
-    subgraph Atores["Atores do Sistema"]
+    %% Atores Humanos e de Sistema
+    subgraph Atores["Atores do Ecossistema RotaRDV (v2.1)"]
         Motorista["fa:fa-truck Motorista Rodoviário"]
         Gestor["fa:fa-user-tie Gestor de Frota"]
+        Admin["fa:fa-building-user Administrador da Empresa"]
         SuperAdmin["fa:fa-shield-halved Super Administrador"]
         Firebase["fa:fa-google Google/Firebase OAuth"]
         Hermes["fa:fa-envelope Hermes Mailer (SMTP)"]
         GarageS3["fa:fa-cloud Garage S3 Storage"]
-        SyncEngine["fa:fa-rotate Sync Engine (Mobile)"]
+        SyncEngine["fa:fa-rotate Sync Engine & GPS (Mobile)"]
+        MlKit["fa:fa-qrcode ML Kit / Scanner On-Device"]
+        LeafletMap["fa:fa-map-location-dot Mapa Leaflet / OSM (Web)"]
     end
 
-    %% Casos de Uso
-    subgraph Sistema["Fronteira da Plataforma RotaRDV"]
+    %% Fronteira do Sistema
+    subgraph Sistema["Fronteira da Plataforma RotaRDV (API + Mobile + Painel Web)"]
+        %% Autenticação e Conta
         UC01(["UC-01: Autenticar no Sistema"]):::uc
         UC01_Local(["Autenticar Localmente"]):::subuc
         UC01_Google(["Autenticar Google OAuth"]):::subuc
         UC01_Refresh(["Renovar Token JWT"]):::subuc
-
         UC02(["UC-02: Registrar e Ativar Conta"]):::uc
         UC03(["UC-03: Recuperar Senha"]):::uc
 
+        %% Operação de Viagens e Despesas
         UC04(["UC-04: Iniciar Viagem Rodoviária"]):::uc
-        UC04_Snapshots(["Congelar Snapshots Condutor/Veículo"]):::subuc
-        UC04_Trava(["Validar Ausência de Viagem Ativa"]):::subuc
+        UC04_Trava(["Validar Trava Ativa & Odômetro"]):::subuc
+        UC04_Snapshots(["Congelar Snapshots & Meta Oficial"]):::subuc
 
         UC05(["UC-05: Lançar Despesa de Viagem"]):::uc
-        UC05_Abast(["Lançar Abastecimento"]):::subuc
+        UC05_Abast(["Lançar Abastecimento (Tanque Cheio)"]):::subuc
         UC05_Alim(["Lançar Alimentação"]):::subuc
         UC05_Manut(["Lançar Manutenção"]):::subuc
         UC05_Pedagio(["Lançar Pedágio"]):::subuc
@@ -33,49 +37,108 @@ flowchart LR
         UC06(["UC-06: Anexar Comprovante Fiscal"]):::uc
         UC06_Sharp(["Otimizar Foto Sharp / Clean SVG"]):::subuc
 
-        UC07(["UC-07: Sincronizar Offline-First"]):::uc
-        UC07_Push(["Push Sync em Lote (bulkWrite)"]):::subuc
-        UC07_Pull(["Pull Sync Delta (updatedAfter)"]):::subuc
+        UC18(["UC-18: Ler Cupom Fiscal (QR Code / OCR)"]):::uc_v2
+        UC18_Nfe(["Validar Chave NF-e Módulo 11"]):::subuc
 
         UC08(["UC-08: Encerrar Viagem e Calcular Resumo"]):::uc
-        UC08_Agg(["Calcular Resumo ($aggregate)"]):::subuc
+        UC08_Agg(["Calcular Resumo, Meta e Acerto"]):::subuc
 
+        %% Sincronização Offline-First e Manutenção Local
+        UC07(["UC-07: Sincronizar em Lotes (HTTP 413) e Pull Paginado"]):::uc_v2
+        UC07_Push(["Push em Lotes Adaptativos (<= 100 KiB)"]):::subuc
+        UC07_Pull(["Pull Delta Paginado (cursor + limit)"]):::subuc
+        UC12(["UC-12: Excluir Fotos Locais Antigas (> 15 dias)"]):::uc
+
+        %% Diário de Bordo CLT e Fechamento RDV
+        UC16(["UC-16: Apontar Diário de Bordo CLT e Assinar RDV (SHA-256)"]):::uc_v2
+        UC16_Clt(["Avaliar Conformidade CLT (Lei 13.103)"]):::subuc
+        UC16_Hash(["Gerar Selo Criptográfico SHA-256"]):::subuc
+
+        UC17(["UC-17: Retificar e Verificar Integridade do RDV"]):::uc_v2
+        UC17_Audit(["Recalcular Hash Snapshot x Banco"]):::subuc
+
+        %% Telemetria e Auditoria de Rotas GPS
+        UC19(["UC-19: Rastrear e Auditar Rota por GPS (Leaflet)"]):::uc_v2
+        UC19_Haversine(["Analisar Trilha Haversine, Paradas e Desvios"]):::subuc
+
+        %% Gestão Multi-Tenant, Frota, Políticas e Metas
         UC09(["UC-09: Gerenciar Transportadoras Multi-Tenant"]):::uc
         UC09_Cnpj(["Validar CNPJ IN RFB 2.229/2024"]):::subuc
+        UC10(["UC-10: Gerenciar Frota, Eixos e Alocação"]):::uc
+        UC13(["UC-13: Configurar Políticas da Empresa"]):::uc_v2
+        UC14(["UC-14: Gerenciar Quadro de Rotas e Metas"]):::uc_v2
 
-        UC10(["UC-10: Gerenciar Frota e Alocar Motoristas"]):::uc
-        UC11(["UC-11: Visualizar Resumo Financeiro e Auditoria"]):::uc
-        UC12(["UC-12: Excluir Fotos Locais Antigas (> 15 dias)"]):::uc
+        %% Analytics, Relatórios e Auditoria
+        UC11(["UC-11: Consultar Dashboards e Relatório Envelope"]):::uc
+        UC15(["UC-15: Consultar Ranking de Eficiência e Média Mensal"]):::uc_v2
+        UC20(["UC-20: Aprovar/Reprovar Despesas e Consultar Auditoria"]):::uc_v2
+        UC20_Log(["Gravar AuditLog Imutável"]):::subuc
     end
 
-    %% Ligações de Atores
+    %% Ligações Motorista
     Motorista --> UC01
     Motorista --> UC02
     Motorista --> UC03
     Motorista --> UC04
     Motorista --> UC05
     Motorista --> UC06
+    Motorista --> UC18
     Motorista --> UC08
+    Motorista --> UC16
+    Motorista --> UC15
 
+    %% Ligações Gestor
     Gestor --> UC01
     Gestor --> UC10
     Gestor --> UC11
+    Gestor --> UC13
+    Gestor --> UC14
+    Gestor --> UC15
+    Gestor --> UC16
+    Gestor --> UC17
+    Gestor --> UC19
+    Gestor --> UC20
 
+    %% Ligações Admin
+    Admin --> UC01
+    Admin --> UC09
+    Admin --> UC10
+    Admin --> UC11
+    Admin --> UC13
+    Admin --> UC14
+    Admin --> UC15
+    Admin --> UC16
+    Admin --> UC17
+    Admin --> UC19
+    Admin --> UC20
+
+    %% Ligações SuperAdmin
     SuperAdmin --> UC01
     SuperAdmin --> UC09
     SuperAdmin --> UC11
+    SuperAdmin --> UC13
+    SuperAdmin --> UC14
+    SuperAdmin --> UC15
+    SuperAdmin --> UC17
+    SuperAdmin --> UC19
+    SuperAdmin --> UC20
 
+    %% Ligações Engines / Sistemas Externos
     SyncEngine --> UC07
     SyncEngine --> UC12
+    SyncEngine --> UC19
 
     UC01_Google -.-> Firebase
     UC02 -.-> Hermes
     UC06 -.-> GarageS3
+    UC16 -.-> GarageS3
+    UC18 -.-> MlKit
+    UC19 -.-> LeafletMap
 
-    %% Includes & Extends
-    UC01 -. extend .-> UC01_Local
-    UC01 -. extend .-> UC01_Google
-    UC01 -. extend .-> UC01_Refresh
+    %% Relações Extend / Include
+    UC01_Local -. extend .-> UC01
+    UC01_Google -. extend .-> UC01
+    UC01_Refresh -. extend .-> UC01
 
     UC04 -. include .-> UC04_Trava
     UC04 -. include .-> UC04_Snapshots
@@ -85,8 +148,10 @@ flowchart LR
     UC05 -. include .-> UC05_Manut
     UC05 -. include .-> UC05_Pedagio
 
-    UC05 -. extend .-> UC06
+    UC06 -. extend .-> UC05
     UC06 -. include .-> UC06_Sharp
+    UC18 -. extend .-> UC05
+    UC18 -. include .-> UC18_Nfe
 
     UC07 -. include .-> UC07_Push
     UC07 -. include .-> UC07_Pull
@@ -94,5 +159,12 @@ flowchart LR
     UC08 -. include .-> UC08_Agg
     UC09 -. include .-> UC09_Cnpj
 
+    UC16 -. include .-> UC16_Clt
+    UC16 -. include .-> UC16_Hash
+    UC17 -. include .-> UC17_Audit
+    UC19 -. include .-> UC19_Haversine
+    UC20 -. include .-> UC20_Log
+
     classDef uc fill:#e1f5fe,stroke:#0288d1,stroke-width:2px,color:#01579b;
+    classDef uc_v2 fill:#ede7f6,stroke:#5e35b1,stroke-width:2px,color:#311b92;
     classDef subuc fill:#f1f8e9,stroke:#689f38,stroke-width:1.5px,color:#33691e;

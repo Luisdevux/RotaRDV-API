@@ -1,53 +1,80 @@
 flowchart TB
     subgraph MobileDevice["Dispositivo Móvel do Condutor (Android / iOS)"]
-        FlutterApp["rotardv_mobile.apk (Flutter App)"]
-        IsarDB[("Isar NoSQL Database (Local)")]
+        FlutterApp["rotardv_mobile.apk / .ipa (Flutter, ML Kit OCR, GPS Background)"]
+        IsarDB[("Isar NoSQL Database (5 Coleções por Usuário)")]
         PhotosDir["Armazenamento Local (/comprovantes/*.jpg)"]
 
         FlutterApp --> IsarDB
         FlutterApp --> PhotosDir
     end
 
-    subgraph CFEdge["Borda Global Cloudflare"]
-        EdgeServices["Cloudflare Edge (WAF, DDoS, DNS Anycast)"]
+    subgraph WebWorkstation["Estação do Gestor / Administrador"]
+        Browser["Navegador Web (Painel React 19, Mapa Leaflet 1.9.4, Cookie HttpOnly)"]
     end
 
-    subgraph OCI["Oracle Cloud Infrastructure (OCI) - ARM64 Ubuntu 22.04 LTS"]
+    subgraph CFEdge["Borda Global Cloudflare"]
+        EdgeServices["Cloudflare Edge (WAF, DDoS Mitigation, DNS Anycast, TLS)"]
+    end
+
+    subgraph OCI["Oracle Cloud Infrastructure (OCI) - VM ARM64 Ampere A1 (Ubuntu 22.04 LTS)"]
         subgraph K3sCluster["Cluster Kubernetes Leve (K3s)"]
             subgraph NS_KubeSystem["Namespace: kube-system"]
-                Tunnel["Pod: cloudflared (Cloudflare Tunnel)"]
+                Tunnel["Pod: cloudflared (Cloudflare Tunnel Zero Trust)"]
                 Traefik["Pod: traefik (Ingress Controller v2)"]
+                Keepalive["Pod: oracle-keepalive"]
             end
 
             subgraph NS_Prod["Namespace: rotardv-prod"]
-                ExpressApp["Pod: rotardv-api (Node.js 22 / Express 5.2 - Porta 5040)"]
-                MongoDB[("StatefulSet: mongodb-0 (MongoDB 7.0 - Porta 27017)")]
-                PVC["Volume Persistente (PVC local-path 20GB SSD)"]
+                PainelPod["Deployment: rotardv-painel (Next.js 15 / Node 20 - Porta 3000)"]
+                ExpressApp["Deployment: rotardv-api (Node 22 / Express 5.2 - Porta 5040)"]
+                MongoDB[("StatefulSet: mongodb-0 (MongoDB 8 - Porta 27017)")]
+                PVC["PVC: mongodb-rotardv-pvc (local-path SSD)"]
                 MongoDB --- PVC
             end
 
+            subgraph NS_QA["Namespace: rotardv-qa"]
+                QAStack["Ambiente QA Espelhado (rotardv-api, rotardv-painel, mongodb-0)"]
+            end
+
             subgraph NS_Tools["Namespace: tools"]
-                Runner["Pod: gitlab-runner-rotardv"]
-                VmControl["Pod: vmcontrol (Monitoramento)"]
+                Runner["Pod: gitlab-runner-rotardv (CI/CD API)"]
+                VmControl["Pod: vmcontrol (Monitoramento - Porta 3000)"]
             end
         end
     end
 
-    subgraph StorageServer["Infraestrutura de Armazenamento Institucional"]
+    subgraph CICDExt["Automação CI/CD Externa"]
+        GHActions["GitHub Actions + Docker Hub (Build & Rollout Painel Web)"]
+    end
+
+    subgraph StorageServer["Infraestrutura de Armazenamento Institucional (FSLab)"]
         GarageS3["Garage Cloud S3 (s3.fslab.dev:443)"]
-        S3Bucket[("Bucket: rota-rdv (Comprovantes)")]
+        S3Bucket[("Bucket: rota-rdv (Comprovantes, Perfis, Logos, Assinaturas PNG)")]
         GarageS3 --- S3Bucket
     end
 
-    subgraph IdentityCloud["Google Identity Platform"]
-        GoogleAuth["Google OAuth 2.0 (Token Verification)"]
+    subgraph ExternalServices["Serviços Externos em Nuvem"]
+        GoogleAuth["Google Identity Platform (OAuth 2.0)"]
+        Hermes["Serviço Hermes Mailer (HTTPS API + Webhook)"]
+        OSM["OpenStreetMap Tile Server (Tiles Cartográficos)"]
     end
 
-    FlutterApp -- "HTTPS / REST (rotardv-api.luisfelipe.dpdns.org)" --> EdgeServices
-    EdgeServices <--> "Cloudflare Tunnel Protocol (Outbound)" <--> Tunnel
-    Tunnel -- "HTTP / Porta 80" --> Traefik
-    Traefik -- "ClusterIP / Porta 5040" --> ExpressApp
-    ExpressApp -- "MongoDB Wire Protocol (Porta 27017)" --> MongoDB
-    ExpressApp -- "Upload S3 SigV4 com TLS (Porta 443)" --> GarageS3
-    ExpressApp -- "Valida idToken OAuth 2.0" --> GoogleAuth
-    Runner -. "kubectl apply (CI/CD)" .-> ExpressApp
+    FlutterApp -->|"HTTPS / REST JSON + Multipart (rotardv-api.luisfelipe.dpdns.org)"| EdgeServices
+    Browser -->|"HTTPS / Cookie HttpOnly (rotardv.luisfelipe.dpdns.org)"| EdgeServices
+    Browser -->|"HTTPS (Tiles Leaflet)"| OSM
+    EdgeServices <-->|"Cloudflare Tunnel Protocol (Outbound)"| Tunnel
+    Tunnel -->|"HTTP / Porta 80"| Traefik
+    Traefik -->|"Service rotardv-painel-service (80 -> 3000)"| PainelPod
+    Traefik -->|"Service rotardv-api-service (80 -> 5040)"| ExpressApp
+    Traefik -->|"Ingress rotardv-api-qa.*"| QAStack
+    Traefik -->|"Service vmcontrol (Porta 3000)"| VmControl
+    PainelPod -->|"BFF Proxy HTTP Interno (rotardv-api-service)"| ExpressApp
+    PainelPod -->|"OAuth 2.0 Web (NextAuth)"| GoogleAuth
+    ExpressApp -->|"MongoDB Wire Protocol (mongodb-rotardv:27017)"| MongoDB
+    ExpressApp -->|"S3 SigV4 TLS / MinIO SDK (443)"| GarageS3
+    ExpressApp -->|"Valida idToken OAuth 2.0"| GoogleAuth
+    ExpressApp -->|"HTTPS REST API (hermes-client)"| Hermes
+    Hermes -.->|"POST /webhook/hermes"| EdgeServices
+    Runner -.->|"kubectl apply (CI/CD API)"| ExpressApp
+    Runner -.->|"kubectl apply (QA)"| QAStack
+    GHActions -.->|"kubectl rollout (CI/CD Painel)"| PainelPod

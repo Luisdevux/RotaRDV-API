@@ -1,41 +1,66 @@
 sequenceDiagram
     autonumber
-    actor User as Usuário / Motorista
-    participant Client as App Móvel (Flutter / DioClient & AuthInterceptor)
-    participant Gateway as API Gateway (Express / AuthMiddleware)
-    participant Service as AuthService
-    participant Bcrypt as Bcrypt Helper
+    actor User as Motorista / Gestor
+    participant Mobile as App Mobile (Flutter / DioClient & AuthInterceptor)
+    participant Browser as Navegador Web (Painel React)
+    participant BFF as Painel BFF (Next.js / NextAuth & /api/proxy/*)
+    participant Gateway as API Gateway (Express / AuthMiddleware HS256)
+    participant Service as AuthService & Bcrypt
     participant DB as MongoDB (usuarios)
 
-    Note over User, DB: Fluxo de Autenticação Local (E-mail e Senha)
-    User->>Client: Informa e-mail e senha
-    Client->>Gateway: POST /login { email, senha }
-    Gateway->>Gateway: Validar Schema Zod
-    Gateway->>Service: login(email, senha)
-    Service->>DB: findOne({ email }).select('+senha +refreshtoken')
-    DB-->>Service: Dados do Usuário
-    Service->>Service: Validar status ativo e email verificado
-    Service->>Bcrypt: compare(senhaInformada, hashSenha)
-    Bcrypt-->>Service: Senha confere (true)
-    Service->>Service: Gerar Access Token (30 min) e Refresh Token (30 dias)
-    Service->>DB: updateOne(refreshtoken)
-    Service-->>Gateway: { accessToken, refreshToken, usuario }
-    Gateway-->>Client: HTTP 200 OK { tokens, usuario }
-    Client-->>User: Redireciona para o Cockpit / Home
+    Note over User, DB: Cenário 1: Autenticação Mobile (E-mail/Senha) com JWT HS256 Fixado
+    User->>Mobile: Informa e-mail e senha
+    Mobile->>Gateway: POST /login { email, senha }
+    Gateway->>Gateway: RateLimit + Validar LoginSchema (Zod)
+    Gateway->>Service: login({ email, senha })
+    Service->>DB: buscarPorEmail(email) [+senha, +refreshtoken]
+    DB-->>Service: Documento do Usuário
+    Service->>Service: Validar status ativo, email_verificado e bcrypt.compare()
+    Service->>Service: Emitir accessToken (stateless) e validar/gerar refreshToken (HS256)
+    Service->>DB: armazenarTokens(userId, null, refreshtoken)
+    DB-->>Service: OK
+    Service-->>Gateway: { user: { ...perfil, accessToken, refreshtoken } }
+    Gateway-->>Mobile: HTTP 200 OK { data: { user } }
+    Mobile->>Mobile: Salvar tokens em SharedPreferences e abrir Isar do usuário
+    Mobile-->>User: Redireciona para o Cockpit
 
-    Note over User, DB: Renovação Automática via AuthInterceptor (QueuedInterceptor)
-    User->>Client: Acessa tela de viagens
-    Client->>Gateway: GET /viagens (Token expirado)
-    Gateway-->>Client: HTTP 401 Unauthorized
-    Note over Client: AuthInterceptor bloqueia fila e solicita refresh com _tokenDio
-    Client->>Gateway: POST /refresh { refresh_token: storedRefreshToken }
-    Gateway->>Service: refreshToken(refreshToken)
-    Service->>DB: findById(userId).select('+refreshtoken')
-    DB-->>Service: Usuário com token
-    Service->>Service: Valida token e emite novo accessToken (30 min)
-    Service-->>Gateway: { accessToken }
-    Gateway-->>Client: HTTP 200 OK { accessToken }
-    Note over Client: dio.fetch() reexecuta requisição GET /viagens com novo token
-    Client->>Gateway: GET /viagens (Novo Token)
-    Gateway-->>Client: HTTP 200 OK { viagens: [...] }
-    Client-->>User: Exibe lista de viagens sem deslogar
+    Note over User, DB: Cenário 2: Renovação Automática Mobile via AuthInterceptor (QueuedInterceptor)
+    User->>Mobile: Acessa tela de viagens
+    Mobile->>Gateway: GET /viagens (Bearer accessToken expirado)
+    Gateway->>Gateway: jwt.verify(token, SECRET, { algorithms: ['HS256'] })
+    Gateway-->>Mobile: HTTP 498 / 401 Token Expirado
+    Note over Mobile: AuthInterceptor bloqueia fila com Completer mutex e usa _tokenDio isolado
+    Mobile->>Gateway: POST /refresh { refresh_token }
+    Gateway->>Service: refresh(userId, refreshToken)
+    Service->>Service: jwt.verify(refreshToken, REFRESH_SECRET, { algorithms: ['HS256'] })
+    Service->>DB: buscarPorID(userId, true) e comparar refreshtoken
+    DB-->>Service: Token válido e conta ativa
+    Service->>Service: Gerar novo accessToken (HS256)
+    Service-->>Gateway: { user: { accessToken, refreshtoken } }
+    Gateway-->>Mobile: HTTP 200 OK { accessToken }
+    Mobile->>Mobile: Atualiza SharedPreferences e reexecuta GET /viagens via _tokenDio.fetch()
+    Mobile->>Gateway: GET /viagens (Bearer novoAccessToken)
+    Gateway-->>Mobile: HTTP 200 OK { viagens }
+    Mobile-->>User: Exibe viagens (ou exibe HomeSessionExpiredBanner preservando Isar se falhar)
+
+    Note over User, DB: Cenário 3: Autenticação Web & Proxy BFF com Cookies HttpOnly (Sem Expor JWT ao Browser)
+    User->>Browser: Faz login no Painel Web (Credenciais ou Google OAuth)
+    Browser->>BFF: POST /api/auth/callback/credentials (ou /google)
+    BFF->>Gateway: POST /login (ou POST /google) via ClusterIP interno
+    Gateway->>Service: Autentica e valida credenciais / idToken (HS256)
+    Service-->>Gateway: { user: { role, accessToken, refreshtoken } }
+    Gateway-->>BFF: HTTP 200 OK
+    BFF->>BFF: Valida role em [superAdmin, admin, gestor] (bloqueia motorista)
+    BFF->>BFF: Grava accessToken e refreshToken no JWT criptografado do Cookie HttpOnly
+    BFF-->>Browser: Set-Cookie __Secure-next-auth.session-token (HttpOnly, SameSite=Lax, Secure)
+    Browser->>BFF: GET /api/proxy/viagens (envia apenas Cookie HttpOnly)
+    BFF->>BFF: Valida prefixo na allowlist e decodifica token do cookie
+    alt Access Token próximo de expirar (margem 20s) ou API retorna HTTP 498/401
+        BFF->>Gateway: POST /refresh { refresh_token } (server-side, HS256 fixado)
+        Gateway-->>BFF: HTTP 200 OK { novoAccessToken }
+        BFF->>BFF: Re-criptografa JWT atualizado para o Cookie HttpOnly
+    end
+    BFF->>Gateway: GET /viagens (Header Authorization: Bearer accessToken)
+    Gateway-->>BFF: HTTP 200 OK { viagens }
+    BFF-->>Browser: HTTP 200 OK + Set-Cookie atualizado (tokens nunca expostos ao JS)
+    Browser-->>User: Renderiza painel gerencial autenticado

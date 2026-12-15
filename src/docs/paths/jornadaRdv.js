@@ -95,7 +95,7 @@ const jornadaRdvPaths = {
     "/rdv-fechamentos/ciclo": {
         get: {
             tags: ["RDV & Jornada CLT"],
-            summary: "Retorna a visão completa Frente + Verso + Ocorrências + Alertas CLT + Fechamento de um ciclo RDV (Doc 62)",
+            summary: "Retorna a visão completa de Jornada Diária + Eventos + Ocorrências + Alertas CLT + Fechamento de um ciclo RDV",
             security: [{ bearerAuth: [] }],
             parameters: [
                 { name: "usuario_id", in: "query", schema: { type: "string" } },

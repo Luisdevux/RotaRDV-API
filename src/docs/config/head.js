@@ -27,6 +27,8 @@ const getSwaggerOptions = async () => {
         import.meta.url).href + t)).default;
     const viagemPaths = (await import(new URL("../paths/viagem.js",
         import.meta.url).href + t)).default;
+    const rotaAuditoriaPaths = (await import(new URL("../paths/rotaAuditoria.js",
+        import.meta.url).href + t)).default;
     const despesaPaths = (await import(new URL("../paths/despesa.js",
         import.meta.url).href + t)).default;
     const syncPaths = (await import(new URL("../paths/sync.js",
@@ -55,6 +57,8 @@ const getSwaggerOptions = async () => {
         import.meta.url).href + t)).default;
     const viagemSchemas = (await import(new URL("../schemas/viagemSchema.js",
         import.meta.url).href + t)).default;
+    const rotaAuditoriaSchemas = (await import(new URL("../schemas/rotaAuditoriaSchema.js",
+        import.meta.url).href + t)).default;
     const despesaSchemas = (await import(new URL("../schemas/despesaSchema.js",
         import.meta.url).href + t)).default;
     const syncSchemas = (await import(new URL("../schemas/syncSchema.js",
@@ -75,7 +79,7 @@ const getSwaggerOptions = async () => {
             openapi: "3.0.0",
             info: {
                 title: "RotaRDV API",
-                version: "2.0.0",
+                version: "2.1.0",
                 description: `
 ### 📋 Visão Geral
 Documentação oficial da **RotaRDV API** — plataforma SaaS multi-tenant de gestão de frotas, despesas de viagens, controle de metas de eficiência energética, Diário de Bordo legal (Leis 12.619/2012 e 13.103/2015) e acerto/reembolso de viagens para transportadoras rodoviárias.
@@ -86,10 +90,11 @@ Esta API atende o **Aplicativo Mobile Offline-First (Flutter/Isar)** e o **Paine
 ### 🚀 Principais Módulos
 *   **Autenticação JWT & Google OAuth:** Tokens de acesso/renovação, recuperação de senha, onboarding de empresas e RBAC multi-tenant (\`superAdmin\`, \`admin\`, \`gestor\`, \`motorista\`).
 *   **Gestão Multi-Filial Parametrizável:** Herança de configurações Matriz → Filial (\`Empresa.configuracoes\`), ciclos RDV configuráveis (ex.: 21→20 ou mês civil), tolerância de bomba e eixos dinâmicos.
-*   **Controle de Frota, Viagens & Despesas (Doc 38):** Troca de veículo em viagem, múltiplos trechos/fretes, nº da nota fiscal, preço unitário com 4 casas decimais, monotonicidade de odômetro, aprovação/reprovação individual e em lote, e acerto/reembolso simples (\`pago_pelo_motorista\` + \`valor_adiantamento\`).
-*   **Motor de Metas & Ranking de Média (MEDIA.pdf):** Cadastro de rotas oficiais com UP/Usina e metas por eixo, congelamento de \`meta_snapshot\` na viagem, ranking de eficiência e planilha mensal (isolando Arla 32).
-*   **RDV Legal — Jornada CLT & Selo SHA-256 (Doc 62):** Apontamento diário de jornada, refeição, pernoite, espera, eventos e ocorrências, motor de compliance parametrizado, assinatura digital manuscrita (PNG), trava anti-rasura (\`409 Conflict\`), verificação criptográfica SHA-256 e retificação formal versionada.
-*   **Trilha de Auditoria & Sync Offline-First:** Logs imutáveis (\`/audit-logs\`) e sincronização bidirecional delta (\`/sync/push\` e \`/sync/pull\`) para viagens, despesas, jornadas, veículos, configurações e metas.
+*   **Controle de Frota, Viagens & Despesas:** Troca de veículo em viagem, múltiplos trechos/fretes, nº da nota fiscal, preço unitário com 4 casas decimais, monotonicidade de odômetro, aprovação/reprovação individual e em lote, e acerto/reembolso simples (\`pago_pelo_motorista\` + \`valor_adiantamento\`).
+*   **Motor de Metas & Ranking de Eficiência:** Cadastro de rotas oficiais com ponto de carga/usina e metas por eixo, congelamento de \`meta_snapshot\` na viagem, ranking de eficiência e planilha mensal (isolando Arla 32).
+*   **RDV — Controle de Jornada CLT & Selo SHA-256:** Apontamento diário de jornada, refeição, pernoite, espera, eventos e ocorrências, motor de compliance parametrizado, assinatura digital manuscrita (PNG), trava anti-rasura (\`409 Conflict\`), verificação criptográfica SHA-256 e retificação formal versionada.
+*   **Trilha de Auditoria & Sync Offline-First em Lotes:** Logs imutáveis (\`/audit-logs\`), sincronização fatiada com proteção HTTP 413 (teto configurável de 100 KiB no \`/sync/push\`) e paginação por cursor (\`limit\`, \`cursor\`, \`has_more\`, \`server_time\`) no \`/sync/pull\`.
+*   **Telemetria GPS & Leitura de Cupons (QR/OCR):** Auditoria automática de rotas via trilha GPS (\`GET /viagens/:id/rastreamento\`) com Haversine, detecção de paradas, excessos de velocidade e divergência odômetro × GPS, além de validação Módulo 11 e bloqueio de duplicidade de \`chave_nfe\`.
 
 ---
 
@@ -108,10 +113,11 @@ Todo fluxo autenticado exige Bearer Token JWT através do botão **Authorize** n
                 { name: "Empresas", description: "Gestão multi-tenant, matriz/filiais e configurações operacionais parametrizáveis" },
                 { name: "Veículos", description: "Gestão de frota, nº frota, configuração de eixos, capacidade e reboques" },
                 { name: "Viagens", description: "Controle de viagens, trechos realizados, meta congelada e acerto/reembolso" },
-                { name: "Despesas", description: "Lançamento de despesas, comprovantes S3, edição auditada e aprovação/reprovação" },
+                { name: "Telemetria & Auditoria GPS", description: "Ingestão de coordenadas em segundo plano e auditoria automática de desvios, paradas e velocidade" },
+                { name: "Despesas", description: "Lançamento de despesas (manual, QR Code e OCR), comprovantes S3, edição auditada e aprovação/reprovação" },
                 { name: "Rotas & Metas", description: "Quadro de rotas oficiais, metas de média por eixo e presets opcionais" },
-                { name: "Analytics", description: "Dashboard executivo, ranking de eficiência (MEDIA) e planilha mensal do motorista" },
-                { name: "Relatórios", description: "Relatório consolidado Envelope Frente/Verso (Doc 38)" },
+                { name: "Analytics", description: "Dashboard executivo, ranking de eficiência energética e planilha mensal do motorista" },
+                { name: "Relatórios", description: "Relatório consolidado de abastecimentos e viagens realizadas (Frente/Verso)" },
                 { name: "RDV & Jornada CLT", description: "Diário de bordo, conformidade Lei 13.103, assinatura digital SHA-256 e retificações" },
                 { name: "Auditoria", description: "Trilha imutável de auditoria (append-only)" },
                 { name: "Sincronização", description: "Envio (push) e recebimento (pull) offline-first" },
@@ -123,6 +129,7 @@ Todo fluxo autenticado exige Bearer Token JWT através do botão **Authorize** n
                 ...empresaPaths,
                 ...veiculoPaths,
                 ...viagemPaths,
+                ...rotaAuditoriaPaths,
                 ...despesaPaths,
                 ...rotaMetaPaths,
                 ...analyticsPaths,
@@ -146,6 +153,7 @@ Todo fluxo autenticado exige Bearer Token JWT através do botão **Authorize** n
                     ...empresaSchemas,
                     ...veiculoSchemas,
                     ...viagemSchemas,
+                    ...rotaAuditoriaSchemas,
                     ...despesaSchemas,
                     ...rotaMetaSchemas,
                     ...analyticsSchemas,

@@ -1,43 +1,60 @@
 sequenceDiagram
     autonumber
-    actor User as Motorista Rodoviário
-    participant Mobile as App Mobile (IsarDB)
-    participant Controller as ViagemController (API)
-    participant Service as ViagemService
-    participant Repo as ViagemRepository
-    participant DB as MongoDB (viagens / despesas)
+    actor Motorista as Motorista Rodoviário
+    participant Mobile as App Mobile (IsarDB & BackgroundLocationService)
+    actor Gestor as Gestor / Admin (Painel Web + Leaflet)
+    participant API as API Gateway (ViagemController & RotaAuditoriaController)
+    participant ViagemSvc as ViagemService & MediaMetaService
+    participant RotaSvc as RotaAuditoriaService (Haversine)
+    participant DB as MongoDB (viagens, veiculos, despesas, rotas_metas, pontos_gps)
 
-    Note over User, DB: Fase 1: Abertura de Viagem e Congelamento de Snapshots
-    User->>Mobile: Inicia viagem (Origem, Destino, KM Inicial)
-    Mobile->>Mobile: Persiste no IsarDB local (UUID v4)
-    Mobile->>Controller: POST /viagens { origem, destino, km_inicial, veiculo_id }
-    Controller->>Service: criar(dados, req)
-    Service->>Repo: buscarViagemAtivaDoMotorista(motoristaId)
-    Repo->>DB: findOne(em_andamento)
-    DB-->>Repo: null
-    Service->>Repo: buscarUltimaKmDoVeiculo(veiculoId)
-    Repo->>DB: find(sort km desc)
-    DB-->>Repo: 120.450 km
-    Service->>Service: Valida km_inicial >= 120.450 km
-    Service->>Service: Gera snapshots (usuario_snapshot, veiculo_snapshot)
-    Service->>Repo: criar(viagem)
-    Repo->>DB: insertOne(viagem)
-    DB-->>Repo: OK
-    Service-->>Controller: Viagem Criada
-    Controller-->>Mobile: HTTP 201 Created { viagem }
-    Mobile-->>User: Exibe Cockpit de Viagem Ativa
+    Note over Motorista, DB: Fase 1: Abertura de Viagem, Congelamento de meta_snapshot e Início Automático de GPS
+    Motorista->>Mobile: Inicia viagem (Origem, Destino, KM Inicial, Veículo, Adiantamento)
+    Mobile->>Mobile: Persiste ViagemCollection no IsarDB (UUID v4, em_andamento)
+    Mobile->>Mobile: BackgroundLocationService.sincronizarComViagemAtiva(uuid) -> startTracking()
+    Note over Mobile: Foreground/Background GPS grava PontoGpsCollection no Isar (filtro precisão/distância/intervalo)
+    Mobile->>API: POST /viagens { origem, destino, km_inicial, veiculo_id, valor_adiantamento }
+    API->>ViagemSvc: criar(dados, req)
+    ViagemSvc->>DB: Verificar viagem ativa do motorista e do veículo (409 se ocupado)
+    DB-->>ViagemSvc: Livres
+    ViagemSvc->>DB: buscarUltimaKmDoVeiculo(veiculo_id)
+    DB-->>ViagemSvc: ultimaKm (ex: 120.450 km)
+    ViagemSvc->>ViagemSvc: ViagemDomainValidator.validar(dados, ultimaKm) + checar permissão troca veículo
+    ViagemSvc->>ViagemSvc: Descarta eventual meta_snapshot do cliente e gera usuario_snapshot + veiculo_snapshot
+    ViagemSvc->>DB: MediaMetaService.resolverMetaParaViagem() consulta rotas_metas e empresa
+    DB-->>ViagemSvc: RotaMeta oficial / regra da empresa
+    ViagemSvc->>ViagemSvc: Congela meta_snapshot imutável (meta_km_l, km_padrao, versao_tabela)
+    ViagemSvc->>DB: Viagem.create({ ...viagem, usuario_snapshot, veiculo_snapshot, meta_snapshot })
+    DB-->>ViagemSvc: Viagem persistida
+    ViagemSvc-->>API: Viagem criada
+    API-->>Mobile: HTTP 201 Created { viagem }
+    Mobile-->>Motorista: Exibe Cockpit de Viagem Ativa com indicador GPS ativo
 
-    Note over User, DB: Fase 2: Encerramento e Cálculo Dinâmico de Resumo Financeiro
-    User->>Mobile: Informa KM Final e encerra
-    Mobile->>Controller: PATCH /viagens/:id { km_final, status: 'concluída' }
-    Controller->>Service: atualizar(viagemId, dados, req)
-    Service->>Service: Valida km_final > km_inicial
-    Service->>DB: Despesa.aggregate([$match, $group por tipo])
-    DB-->>Service: Totais por categoria e litros consumidos
-    Service->>Service: Calcula km_total_rodado, consumo_medio km/l e custo/km
-    Service->>Repo: atualizar(viagemId, { status: 'concluída', resumo_financeiro })
-    Repo->>DB: updateOne(status: 'concluída')
-    DB-->>Repo: OK
-    Service-->>Controller: Viagem Concluída
-    Controller-->>Mobile: HTTP 200 OK { viagem, resumo_financeiro }
-    Mobile-->>User: Exibe Prestação de Contas Finalizada
+    Note over Motorista, DB: Fase 2: Encerramento, Parada Automática do GPS e Cálculo de Acerto / Reembolso
+    Motorista->>Mobile: Informa KM Final e toca em "Encerrar Viagem"
+    Mobile->>Mobile: BackgroundLocationService.stopTracking() (encerra captura GPS imediatamente)
+    Mobile->>API: PATCH /viagens/:id { km_final, status: 'concluída', data_fim }
+    API->>ViagemSvc: atualizar(viagemId, dados, req)
+    ViagemSvc->>DB: buscarPorID(viagemId)
+    DB-->>ViagemSvc: Documento Viagem
+    ViagemSvc->>ViagemSvc: Valida imutabilidade de abertura (motorista) e km_final > km_inicial
+    ViagemSvc->>DB: Atualiza status = 'concluída', km_final, data_fim e Veiculo.$max(km_atual)
+    DB-->>ViagemSvc: OK
+    ViagemSvc->>DB: Despesa.aggregate([$match viagem_id, $group por tipo, pago_pelo_motorista, litros/Arla])
+    DB-->>ViagemSvc: Totais agregados por categoria e fonte pagadora
+    ViagemSvc->>ViagemSvc: Calcula km_percorrido, media_consumo (km/l sem Arla 32) e acerto financeiro
+    Note over ViagemSvc: saldo_acerto = total_pago_motorista (excl. reprovadas) - valor_adiantamento -> REEMBOLSAR_MOTORISTA | DEVOLVER_EMPRESA | QUITADO
+    ViagemSvc-->>API: Viagem concluída + resumo_financeiro (métricas + acerto)
+    API-->>Mobile: HTTP 200 OK { viagem, resumo_financeiro }
+    Mobile-->>Motorista: Exibe Prestação de Contas, Média vs Meta e Card de Acerto/Reembolso
+
+    Note over Gestor, DB: Fase 3: Auditoria Geoespacial da Rota no Mapa Leaflet (Painel Web)
+    Gestor->>API: GET /viagens/:id/rastreamento (via BFF /api/proxy/viagens/:id/rastreamento)
+    API->>RotaSvc: obterAuditoriaRota(viagemId, req)
+    RotaSvc->>DB: Busca Viagem, PontoGps (ordenados), Despesas geolocalizadas e config rastreamento
+    DB-->>RotaSvc: Trilha bruta, despesas e parâmetros da empresa
+    RotaSvc->>RotaSvc: analisarTrilhaGps(): Haversine, descarta saltos > 180 km/h, detecta paradas e excessos
+    RotaSvc->>RotaSvc: Cruza despesas fora da rota (> 5 km) e divergência Odômetro/Meta vs GPS + downsampling
+    RotaSvc-->>API: { viagem, status_auditoria_rota, alertas, paradas_detectadas, despesas_geolocalizadas, pontos }
+    API-->>Gestor: HTTP 200 OK { auditoriaRota }
+    Gestor->>Gestor: RouteAuditMap renderiza polilinha GPS, paradas e pinos de despesas no Mapa Leaflet (OSM)

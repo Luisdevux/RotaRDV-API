@@ -42,7 +42,7 @@ const jornadaRdvSchemas = {
                     properties: {
                         hora_inicio: { type: "string", example: "08:00" },
                         hora_termino: { type: "string", example: "09:30" },
-                        local: { type: "string", example: "Usina Inpasa" },
+                        local: { type: "string", example: "Terminal de Carregamento" },
                         observacao: { type: "string" }
                     }
                 }
@@ -52,7 +52,7 @@ const jornadaRdvSchemas = {
                 items: {
                     type: "object",
                     properties: {
-                        local: { type: "string", example: "Base Ipiranga PVH" },
+                        local: { type: "string", example: "Base Porto Velho" },
                         hora_inicio: { type: "string", example: "06:15" },
                         hora_termino: { type: "string", example: "08:00" },
                         categoria: {

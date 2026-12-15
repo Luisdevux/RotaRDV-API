@@ -30,7 +30,7 @@ const analyticsPaths = {
     "/analytics/media-ranking": {
         get: {
             tags: ["Analytics"],
-            summary: "Ranking de eficiência e economia de combustível (MEDIA.pdf)",
+            summary: "Ranking de eficiência e economia de combustível por ciclo",
             description: "Consolida o desempenho Real × Meta dos motoristas no ciclo ou período informado (isolando Arla 32 da média do motor), com Índice %, Saldo em Litros, Saldo em R$ e % de Economia.",
             security: [{ bearerAuth: [] }],
             parameters: [

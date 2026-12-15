@@ -18,7 +18,7 @@ classDiagram
     class StatusViagem {
         <<enumeration>>
         em_andamento
-        concluída
+        concluida
         cancelada
     }
 
@@ -41,16 +41,61 @@ classDiagram
         OUTROS
     }
 
+    class RegimeCarga {
+        <<enumeration>>
+        C/C
+        V/C
+        V/V
+        CITY
+        OUTRO
+    }
+
+    class OrigemLeitura {
+        <<enumeration>>
+        MANUAL
+        QR_CODE
+        OCR
+    }
+
+    class StatusAuditoriaDespesa {
+        <<enumeration>>
+        pendente
+        aprovada
+        reprovada
+    }
+
+    class TipoDiaJornada {
+        <<enumeration>>
+        TRABALHO
+        FOLGA
+        ATESTADO
+        FERIAS
+        MANUTENCAO_BASE
+    }
+
+    class StatusFechamentoRdv {
+        <<enumeration>>
+        aberto
+        aguardando_assinatura_motorista
+        assinado_motorista
+        fechado
+        retificado
+    }
+
     class Empresa {
         +ObjectId _id
         +String nome_empresa
         +String cnpj
+        +String inscricao_estadual
         +String email
         +String telefone
         +Endereco endereco
         +String status
         +String foto_logo
         +ObjectId admin_id
+        +ObjectId matriz_id
+        +Boolean herdar_configuracoes_matriz
+        +ConfiguracoesEmpresa configuracoes
         +Date createdAt
         +Date updatedAt
     }
@@ -65,6 +110,46 @@ classDiagram
         +String estado
     }
 
+    class ConfiguracoesEmpresa {
+        +String timezone
+        +ConfigRdv rdv
+        +ConfigCombustivel combustivel
+        +ConfigRastreamento rastreamento
+    }
+
+    class ConfigRdv {
+        +Number dia_inicio_ciclo
+        +Number refeicao_minima_minutos
+        +Number interjornada_minima_minutos
+        +Number max_direcao_continua_minutos
+        +Number intervalo_direcao_minutos
+        +Number max_dias_sem_folga
+        +Number velocidade_pista_seca_kmh
+        +Number velocidade_pista_molhada_kmh
+        +String setor_emissor
+        +String revisao_documento
+    }
+
+    class ConfigCombustivel {
+        +Number tolerancia_bomba_reais
+        +Number casas_decimais_valor_litro
+        +Boolean exigir_numero_nota_abastecimento
+        +Boolean exigir_comprovante_abastecimento
+        +Boolean permitir_motorista_trocar_veiculo
+        +List~Object~ configuracoes_eixos
+        +List~Object~ metas_gerais_por_regime
+    }
+
+    class ConfigRastreamento {
+        +Boolean ativo
+        +Number intervalo_segundos
+        +Number distancia_minima_metros
+        +Number precisao_maxima_metros
+        +Number tolerancia_desvio_km_percentual
+        +Number velocidade_alerta_kmh
+        +Number tempo_minimo_parada_minutos
+    }
+
     class Usuario {
         +ObjectId _id
         +String nome
@@ -74,6 +159,8 @@ classDiagram
         +String authProvider
         +String cpf
         +String cnh
+        +String rg
+        +String matricula
         +String telefone
         +StatusUsuario status
         +Boolean isAdmin
@@ -82,19 +169,34 @@ classDiagram
         +ObjectId empresa_id
         +EmpresaVinculo empresa
         +ObjectId veiculo_id
+        +List~ObjectId~ veiculos_autorizados
         +Boolean email_verificado
         +Date createdAt
         +Date updatedAt
+    }
+
+    class EmpresaVinculo {
+        +String nome
+        +String cargo
     }
 
     class Veiculo {
         +ObjectId _id
         +String modelo
         +String placa
+        +String numero_frota
+        +String configuracao_eixos
+        +Number quantidade_eixos
+        +Number capacidade_carga_m3
+        +Number capacidade_carga_litros
+        +Number capacidade_carga_kg
+        +String ultimo_local_abastecimento
         +TipoCombustivel combustivel_preferencial
         +String status
         +Number capacidade_tanque
+        +Number capacidade_arla
         +Number ano_fabricacao
+        +Number km_atual
         +Reboque reboque
         +ObjectId empresa_id
         +Date createdAt
@@ -107,6 +209,33 @@ classDiagram
         +Number ano_fabricacao
     }
 
+    class RotaMeta {
+        +ObjectId _id
+        +ObjectId empresa_id
+        +String origem_cidade
+        +String origem_estado
+        +String origem_local
+        +String unidade_produtora
+        +String destino_cidade
+        +String destino_estado
+        +String destino_local
+        +RegimeCarga regime_carga
+        +Number km_padrao
+        +List~MetaPorEixo~ metas_por_eixo
+        +String versao_tabela
+        +Date vigencia_inicio
+        +String observacoes
+        +String status
+        +Date createdAt
+        +Date updatedAt
+    }
+
+    class MetaPorEixo {
+        +String codigo_eixo
+        +Number meta_km_l
+        +Number litros_meta
+    }
+
     class Viagem {
         +String _id
         +ObjectId usuario_id
@@ -115,11 +244,20 @@ classDiagram
         +ObjectId veiculo_id
         +VeiculoSnapshot veiculo_snapshot
         +Localidade origem
+        +PontoIntermediario ponto_intermediario
         +Localidade destino
+        +RegimeCarga regime_carga
+        +Number capacidade_utilizada
+        +String unidade_carga
+        +String local_km_anterior
+        +List~TrechoViagem~ trechos
+        +ObjectId rota_meta_id
+        +MetaSnapshot meta_snapshot
         +Date data_inicio
         +Date data_fim
         +Number km_inicial
         +Number km_final
+        +Number valor_adiantamento
         +String descricao
         +StatusViagem status
         +Date createdAt
@@ -129,17 +267,57 @@ classDiagram
     class UsuarioSnapshot {
         +String nome
         +String email
+        +String rg
+        +String cpf
+        +String matricula
     }
 
     class VeiculoSnapshot {
         +String placa
         +String modelo
+        +String numero_frota
+        +String configuracao_eixos
+        +Number quantidade_eixos
+        +Number capacidade_carga_m3
         +Reboque reboque
     }
 
     class Localidade {
+        +String local_nome
         +String cidade
         +String estado
+    }
+
+    class PontoIntermediario {
+        +String nome
+        +String cidade
+        +String estado
+    }
+
+    class TrechoViagem {
+        +String _id
+        +Date data
+        +String origem_nome
+        +String origem_cidade
+        +String origem_estado
+        +String destino_nome
+        +String destino_cidade
+        +String destino_estado
+        +Number capacidade_utilizada
+        +String unidade_carga
+        +String produto
+        +String numero_cte
+        +String observacao
+    }
+
+    class MetaSnapshot {
+        +Number meta_km_l
+        +Number km_padrao
+        +Number litros_meta
+        +String origem_meta
+        +String versao_tabela
+        +String codigo_eixo
+        +String regime_carga
     }
 
     class Despesa {
@@ -150,10 +328,31 @@ classDiagram
         +Number valor_total
         +Date data
         +String local
+        +String numero_nota
+        +String chave_nfe
+        +String cnpj_fornecedor
+        +OrigemLeitura origem_leitura
+        +LocalizacaoGps localizacao
         +String descricao
         +String foto_anexo
+        +Boolean pago_pelo_motorista
+        +StatusAuditoriaDespesa status_auditoria
+        +AuditoriaDespesa auditoria
         +Date createdAt
         +Date updatedAt
+    }
+
+    class LocalizacaoGps {
+        +Number latitude
+        +Number longitude
+        +Number precisao
+    }
+
+    class AuditoriaDespesa {
+        +ObjectId avaliado_por
+        +String avaliado_por_nome
+        +Date avaliado_em
+        +String motivo_reprovacao
     }
 
     class DespesaAbastecimento {
@@ -161,6 +360,7 @@ classDiagram
         +Number valor_litro
         +TipoCombustivel tipo_combustivel
         +Number km_atual
+        +Boolean tanque_cheio
     }
 
     class DespesaAlimentacao {
@@ -178,28 +378,176 @@ classDiagram
     class DespesaOutros {
     }
 
-    %% Relacionamentos
+    class JornadaDiaria {
+        +String _id
+        +ObjectId empresa_id
+        +ObjectId usuario_id
+        +ObjectId veiculo_id
+        +VeiculoSnapshot veiculo_snapshot
+        +String viagem_id
+        +String data_referencia
+        +String ciclo_referencia
+        +TipoDiaJornada tipo_dia
+        +String cidade_folga
+        +Object inicio_jornada
+        +Object refeicao
+        +Object pernoite
+        +List~TempoEspera~ tempo_espera
+        +List~EventoDiario~ eventos
+        +List~OcorrenciaRdv~ ocorrencias
+        +String observacoes
+        +ObjectId fechamento_rdv_id
+        +Date createdAt
+        +Date updatedAt
+    }
+
+    class TempoEspera {
+        +String _id
+        +String hora_inicio
+        +String hora_termino
+        +String local
+        +String observacao
+    }
+
+    class EventoDiario {
+        +String _id
+        +String local
+        +String hora_inicio
+        +String hora_termino
+        +String categoria
+        +String motivo
+        +String despesa_id
+    }
+
+    class OcorrenciaRdv {
+        +String _id
+        +String local
+        +Date data_hora
+        +String descricao
+        +String autorizado_por
+        +String assinatura_autorizador_url
+    }
+
+    class FechamentoRdv {
+        +ObjectId _id
+        +ObjectId empresa_id
+        +ObjectId usuario_id
+        +UsuarioSnapshot usuario_snapshot
+        +VeiculoSnapshot veiculo_snapshot
+        +String ciclo_referencia
+        +Date data_inicio_ciclo
+        +Date data_fim_ciclo
+        +StatusFechamentoRdv status
+        +Object resumo_jornada
+        +Object resumo_combustivel
+        +String hash_sha256
+        +String snapshot_canonico_json
+        +Object assinatura_motorista
+        +Object assinatura_empresa
+        +Number versao_retificacao
+        +String motivo_retificacao
+        +List~RetificacaoHistorico~ historico_retificacoes
+        +Date createdAt
+        +Date updatedAt
+    }
+
+    class RetificacaoHistorico {
+        +Number versao
+        +String motivo
+        +ObjectId retificado_por
+        +String retificado_por_nome
+        +Date retificado_em
+        +String hash_anterior
+    }
+
+    class PontoGps {
+        +String _id
+        +String viagem_id
+        +ObjectId usuario_id
+        +ObjectId empresa_id
+        +Number latitude
+        +Number longitude
+        +Number precisao
+        +Number velocidade_kmh
+        +Number altitude
+        +Number heading
+        +Date capturado_em
+        +Date createdAt
+        +Date updatedAt
+    }
+
+    class AuditLog {
+        +ObjectId _id
+        +ObjectId empresa_id
+        +ObjectId ator_id
+        +String ator_nome
+        +String ator_role
+        +String acao
+        +String entidade
+        +String entidade_id
+        +Mixed antes
+        +Mixed depois
+        +String motivo
+        +String ip
+        +String user_agent
+        +Date createdAt
+    }
+
+    %% Relacionamentos Multi-Tenant e Configuracoes
+    Empresa <-- Empresa : matriz_id
     Empresa *-- Endereco : possui
+    Empresa *-- ConfiguracoesEmpresa : configuracoes
+    ConfiguracoesEmpresa *-- ConfigRdv : rdv
+    ConfiguracoesEmpresa *-- ConfigCombustivel : combustivel
+    ConfiguracoesEmpresa *-- ConfigRastreamento : rastreamento
     Empresa o-- Usuario : admin_id
     Empresa <-- Usuario : empresa_id
     Empresa <-- Veiculo : empresa_id
     Empresa <-- Viagem : empresa_id
+    Empresa <-- RotaMeta : empresa_id
+    Empresa <-- JornadaDiaria : empresa_id
+    Empresa <-- FechamentoRdv : empresa_id
+    Empresa <-- PontoGps : empresa_id
+    Empresa <-- AuditLog : empresa_id
 
+    %% Frota, Rotas e Viagens
     Veiculo *-- Reboque : reboque
-    Usuario o-- Veiculo : veiculo_id
+    Usuario *-- EmpresaVinculo : empresa
+    Usuario o-- Veiculo : veiculo_id / autorizados
+    RotaMeta *-- MetaPorEixo : metas_por_eixo
 
     Viagem *-- UsuarioSnapshot : usuario_snapshot
     Viagem *-- VeiculoSnapshot : veiculo_snapshot
-    Viagem *-- Localidade : origem
-    Viagem *-- Localidade : destino
+    Viagem *-- Localidade : origem / destino
+    Viagem *-- PontoIntermediario : ponto_intermediario
+    Viagem *-- TrechoViagem : trechos
+    Viagem *-- MetaSnapshot : meta_snapshot
     Viagem --> Usuario : usuario_id
     Viagem --> Veiculo : veiculo_id
+    Viagem --> RotaMeta : rota_meta_id
 
+    %% Despesas e Discriminators
     Despesa --> Viagem : viagem_id
+    Despesa *-- LocalizacaoGps : localizacao
+    Despesa *-- AuditoriaDespesa : auditoria
+    Despesa <|-- DespesaAbastecimento : ABASTECIMENTO
+    Despesa <|-- DespesaAlimentacao : ALIMENTACAO
+    Despesa <|-- DespesaManutencao : MANUTENCAO
+    Despesa <|-- DespesaPedagio : PEDAGIO
+    Despesa <|-- DespesaOutros : OUTROS
 
-    %% Discriminators (Herança)
-    Despesa <|-- DespesaAbastecimento : discriminator ABASTECIMENTO
-    Despesa <|-- DespesaAlimentacao : discriminator ALIMENTACAO
-    Despesa <|-- DespesaManutencao : discriminator MANUTENCAO
-    Despesa <|-- DespesaPedagio : discriminator PEDAGIO
-    Despesa <|-- DespesaOutros : discriminator OUTROS
+    %% Diario de Bordo CLT, RDV, GPS e Auditoria
+    JornadaDiaria --> Usuario : usuario_id
+    JornadaDiaria --> Veiculo : veiculo_id
+    JornadaDiaria --> Viagem : viagem_id
+    JornadaDiaria --> FechamentoRdv : fechamento_rdv_id
+    JornadaDiaria *-- TempoEspera : tempo_espera
+    JornadaDiaria *-- EventoDiario : eventos
+    JornadaDiaria *-- OcorrenciaRdv : ocorrencias
+
+    FechamentoRdv --> Usuario : usuario_id
+    FechamentoRdv *-- RetificacaoHistorico : historico_retificacoes
+
+    PontoGps --> Viagem : viagem_id
+    PontoGps --> Usuario : usuario_id
+    AuditLog --> Usuario : ator_id

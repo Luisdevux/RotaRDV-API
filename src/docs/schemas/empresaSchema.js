@@ -210,6 +210,19 @@ const empresaSchemas = {
                         }
                     }
                 }
+            },
+            rastreamento: {
+                type: "object",
+                description: "Parâmetros de geolocalização em segundo plano e tolerâncias da auditoria automática de rotas",
+                properties: {
+                    ativo: { type: "boolean", example: true },
+                    intervalo_segundos: { type: "integer", minimum: 15, maximum: 600, example: 60 },
+                    distancia_minima_metros: { type: "integer", minimum: 50, maximum: 5000, example: 250 },
+                    precisao_maxima_metros: { type: "integer", minimum: 10, maximum: 500, example: 100 },
+                    tolerancia_desvio_km_percentual: { type: "number", minimum: 1, maximum: 100, example: 15 },
+                    velocidade_alerta_kmh: { type: "number", minimum: 30, maximum: 140, example: 85 },
+                    tempo_minimo_parada_minutos: { type: "integer", minimum: 5, maximum: 180, example: 15 }
+                }
             }
         }
     },

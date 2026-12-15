@@ -111,7 +111,7 @@ const analyticsSchemas = {
                     properties: {
                         viagem_id: { type: "string" },
                         origem: { type: "string", example: "Porto Velho/RO" },
-                        unidade_produtora: { type: "string", example: "FS Sorriso" },
+                        unidade_produtora: { type: "string", example: "Terminal Carga Norte" },
                         destino: { type: "string", example: "Vilhena/RO" },
                         regime_carga: { type: "string", example: "C/C" },
                         km_rodado: { type: "number", example: 1500 },

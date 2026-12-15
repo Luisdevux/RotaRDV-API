@@ -4,7 +4,7 @@ skinparam defaultFontName Arial
 skinparam roundCorner 8
 skinparam shadowing false
 
-title **Diagrama de Atividades UML: Lançamento de Despesa Especializada e Processamento de Comprovantes**
+title **Diagrama de Atividades UML: Lançamento de Despesa (QR Code / OCR offline) e Processamento de Comprovantes — v2.1**
 
 |#E8F8F5|Motorista (App Mobile)|
 |#EBF5FB|API Gateway / Express|
@@ -15,11 +15,19 @@ title **Diagrama de Atividades UML: Lançamento de Despesa Especializada e Proce
 |Motorista (App Mobile)|
 start
 :Seleciona "Nova Despesa";
+if (Deseja preencher pelo cupom fiscal?) then (QR Code)
+  :Lê o QR Code (NFC-e, SAT CF-e ou DANFE);
+  :Preenche automaticamente chave de acesso, valor, data e CNPJ;
+elseif () then (Foto / OCR)
+  :Reconhecimento de texto on-device (sem internet);
+  :Sugere valor, data, CNPJ e chave de acesso;
+else (Manual)
+endif
 :Escolhe Tipo de Categoria;
 if (Qual Categoria?) then (ABASTECIMENTO)
   :Preenche Litros, Valor/Litro, Tipo Combustível e KM Atual;
 elseif (ALIMENTACAO) then (ALIMENTACAO)
-  :Preenche Tipo de Refeição (Almoço, Jantar, etc.);
+  :Preenche Tipo de Refeição / Observação;
 elseif (MANUTENCAO) then (MANUTENCAO)
   :Preenche Nome da Oficina / Borracharia;
 elseif (PEDAGIO) then (PEDAGIO)
@@ -27,12 +35,13 @@ elseif (PEDAGIO) then (PEDAGIO)
 else (OUTROS)
   :Preenche Descrição Detalhada;
 endif
-:Informa Valor Total, Data e Local;
+:Confirma Valor Total, Data e Local;
+:Carimbo GPS passivo da despesa (se a viagem tiver GPS ativo; nunca bloqueia);
 :Salva registro no IsarDB local (UUID v4);
-:Envia requisição POST /despesas;
+:Envia ao backend quando houver rede (POST /despesas ou /sync/push em lote);
 
 |API Gateway / Express|
-:Valida JWT Bearer e DespesaSchema (Zod);
+:Valida JWT Bearer (HS256), sanitiza NoSQL e valida DespesaSchema (Zod);
 if (Dados Válidos?) then (sim)
   |DespesaService & Regras|
   :Busca viagem vinculada;
@@ -41,6 +50,27 @@ if (Dados Válidos?) then (sim)
   |DespesaService & Regras|
   if (Viagem está 'em_andamento'?) then (sim)
     if (dataDespesa >= viagem.data_inicio?) then (sim)
+      if (chave_nfe informada?) then (sim)
+        if (Dígito verificador Módulo 11 válido?) then (sim)
+          if (Chave já lançada na empresa?) then (sim)
+            |API Gateway / Express|
+            :Retorna HTTP 409 Conflict (cupom duplicado);
+            |Motorista (App Mobile)|
+            :Exibe aviso de cupom já lançado;
+            stop
+          else (não)
+            :Extrai número da nota e CNPJ do fornecedor da chave;
+          endif
+        else (não)
+          |API Gateway / Express|
+          :Retorna HTTP 400 (chave de acesso inválida);
+          |Motorista (App Mobile)|
+          :Exibe erro na chave do cupom;
+          stop
+        endif
+      else (não)
+      endif
+      |DespesaService & Regras|
       if (tipo === 'ABASTECIMENTO'?) then (sim)
         if (km_atual >= viagem.km_inicial?) then (sim)
           :Instanciar DespesaAbastecimento;
@@ -92,11 +122,12 @@ endif
 
 |UploadService & Sharp|
 :Valida extensão (.jpg, .jpeg, .png, .svg);
-:Valida MIME Type real (image/jpeg, etc.);
-:Valida tamanho bruto <= 50MB;
+:Valida MIME Type declarado;
+:Valida tamanho máximo do arquivo;
 if (É arquivo SVG?) then (sim)
   :Sanitizar via DOMPurify + JSDOM (Anti-XSS);
 else (imagem rasterizada)
+  :Valida magic bytes reais (JPEG / PNG);
   :Comprimir via Sharp mozjpeg (qualidade 80%);
   :Redimensionar até 1920x1920 (fit inside);
 endif
@@ -108,7 +139,7 @@ endif
 |Motorista (App Mobile)|
 :Atualiza fotoAnexoUrl no IsarDB local;
 :Zera pendência de mídia;
-:Exibe comprovante homologado e anexado;
+:Exibe comprovante anexado;
 stop
 
 @enduml

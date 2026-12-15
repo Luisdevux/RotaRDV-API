@@ -57,15 +57,15 @@ Atende simultaneamente o **App Mobile Offline-First (Flutter/Isar)** e o **Paine
 1. **Multi-Tenant Parametrizável (Zero Hardcode):**
    - `Empresa.configuracoes` centraliza fuso horário (IANA), dia de início do ciclo RDV (ex.: `21→20` ou `1→31`), parâmetros CLT, tolerância de bomba, casas decimais de `valor_litro` (até 4), obrigatoriedade de nº de nota/comprovante em abastecimentos, permissão de troca de veículo, configurações dinâmicas de eixos e metas gerais fallback.
    - Herança automática **Matriz → Filial** (`herdar_configuracoes_matriz`) e visão consolidada multi-filial (`incluir_filiais=true`).
-2. **Operação Completa de Frota, Viagens & Despesas (Doc 38):**
+2. **Operação Completa de Frota, Viagens & Despesas:**
    - Veículos com `numero_frota` único por empresa, `configuracao_eixos`, `capacidade_carga_m3/litros` e `ultimo_local_abastecimento`.
    - Viagens com múltiplos `trechos[]`, UP/usina intermediária, regime de carga (`C/C`, `V/C`, `V/V`, `CITY`, `OUTRO`), troca de veículo autorizada e relatório consolidado **Envelope Frente/Verso** (`GET /relatorios/envelope`).
    - Despesas com `numero_nota`, `valor_litro` em 4 casas, `tanque_cheio`, monotonicidade de KM, edição auditada (`PATCH /despesas/:id`) e fluxo de auditoria individual/lote (`aprovada`/`reprovada`/`pendente`).
-3. **Motor de Metas & Ranking de Média (MEDIA.pdf):**
+3. **Motor de Metas & Ranking de Eficiência:**
    - Quadro oficial de rotas e metas por eixo (`RotaMeta`) com presets opcionais e importação em lote.
    - Congelamento automático de `meta_snapshot` no servidor (com proteção anti-spoofing para motoristas e isolamento multi-tenant de `rota_meta_id`).
    - Ranking de eficiência e planilha mensal viagem-a-viagem (`/analytics/media-ranking` e `/analytics/media-mensal`), isolando Arla 32 da média do motor.
-4. **RDV Legal — Controle de Jornada CLT & Assinatura Digital SHA-256 (Doc 62):**
+4. **RDV — Controle de Jornada CLT & Assinatura Digital SHA-256:**
    - Apontamento diário (`JornadaDiaria`) com início, refeição, pernoite, tempo de espera, eventos diários e ocorrências.
    - Motor `JornadaComplianceService` 100% parametrizado pelas regras da empresa (Leis 12.619/2012 e 13.103/2015).
    - Fechamento de ciclo (`FechamentoRdv`) com validação de assinatura manuscrita PNG (`89 50 4E 47`), confirmação autenticada, selo canônico **SHA-256**, trava anti-rasura (`HTTP 409 Conflict`), auditoria de integridade (`/verificar-integridade`) e retificação formal versionada (`/retificar`).
@@ -74,6 +74,11 @@ Atende simultaneamente o **App Mobile Offline-First (Flutter/Isar)** e o **Paine
    - Cálculo automático em `resumo_financeiro.acerto` (`REEMBOLSAR_MOTORISTA` | `DEVOLVER_EMPRESA` | `QUITADO`), excluindo despesas pagas pela empresa e reprovadas.
 6. **Trilha Imutável de Auditoria:**
    - Coleção `AuditLog` (append-only, com sanitização de campos sensíveis) registrando aprovações, reprovações, edições, exclusões, configurações, metas e fechamentos RDV.
+7. **Telemetria GPS & Auditoria Automática de Rotas:**
+   - Coleção `PontoGps` alimentada em lotes via `POST /sync/push` (`pontos_gps`) ou `POST /viagens/:id/pontos-gps`, parametrizada por empresa em `Empresa.configuracoes.rastreamento`.
+   - `GET /viagens/:id/rastreamento` calcula distância geodésica via **Haversine** (com descarte automático de saltos > 180 km/h e ruído de precisão), detecta paradas prolongadas, excessos de velocidade, divergências **Odômetro × GPS** e **Meta × GPS**, além de verificar se despesas geolocalizadas ocorreram fora da trilha da viagem.
+8. **Anti-Fraude Fiscal de Cupons (OCR / QR Code):**
+   - `ChaveNfeHelper` valida chaves NF-e/NFC-e/SAT de 44 dígitos pelo **Módulo 11** (`chave_nfe`), extrai `cnpj_fornecedor` e `numero_nota` offline e impede lançamento duplicado do mesmo cupom na mesma empresa (`HTTP 409` / `rejeitados[]` no Sync).
 
 ---
 
@@ -139,6 +144,7 @@ Consulte `.env.example` para a lista completa. Principais variáveis:
 | `GOOGLE_CLIENT_ID` | Client ID OAuth2 para login com Google |
 | `STORAGE_ENDPOINT` / `STORAGE_BUCKET` / `STORAGE_ACCESS_KEY` / `STORAGE_SECRET_KEY` | Bucket S3 (Garage / MinIO) |
 | `HERMES_API_URL` / `HERMES_API_KEY` | Envio de e-mails transacionais |
+| `SYNC_PUSH_MAX_BYTES` | Teto em bytes por lote no `POST /sync/push` e `/pontos-gps` (padrão `102400` = `100 KiB`) |
 
 ---
 
@@ -159,9 +165,13 @@ Consulte `.env.example` para a lista completa. Principais variáveis:
 
 ## 🔄 Mecanismo de Sincronização Offline-First
 
-- **`POST /sync/push`**: Recebe lotes `{ viagens, despesas, jornadas }` gerados offline com UUID v4.
-  - Aplica imutabilidade de abertura de viagem (`$setOnInsert`), bloqueia spoofing de `status_auditoria` e `meta_snapshot`, valida jornadas com Zod e devolve em `rejeitados[]` qualquer item que viole domínio ou tente alterar ciclo RDV já fechado (`409`).
-- **`GET /sync/pull?updatedAfter=...`**: Retorna delta sincronizado de `viagens`, `despesas`, `jornadas`, `fechamentos_rdv`, `veiculo`, `veiculos_disponiveis`, `configuracoes_empresa`, `rotas_metas` e listas de IDs ativos para reconciliação de exclusões no Isar.
+- **`POST /sync/push`** *(limite configurável de **100 KiB** por lote via `SYNC_PUSH_MAX_BYTES`)*:
+  - Recebe lotes `{ viagens, despesas, jornadas, pontos_gps }` gerados offline com UUID v4.
+  - Retorna **`HTTP 413 Payload Too Large`** (com header `X-Sync-Max-Bytes` e metadados `max_bytes` / `received_bytes`) quando o lote excede 100 KiB, orientando o fatiamento adaptativo no cliente.
+  - Aplica imutabilidade de abertura de viagem (`$setOnInsert`), bloqueia spoofing de `status_auditoria` e `meta_snapshot`, valida Módulo 11 + deduplicação de `chave_nfe`, valida jornadas com Zod e devolve em `rejeitados[]` qualquer item que viole domínio ou tente alterar ciclo RDV já fechado.
+- **`GET /sync/pull?updatedAfter=...&limit=100&cursor=...`**:
+  - Paginação por cursor **keyset** (`{ updatedAt: 1, _id: 1 }`) com `limit` (1..500), cursor opaco `base64url` (`pagination.has_more` e `pagination.next_cursor`) e `server_time` autoritativo (eliminando risco de perda por clock skew).
+  - Metadados estáticos (`veiculo`, `veiculos_disponiveis`, `configuracoes_empresa`, `rotas_metas`, `fechamentos_rdv` e IDs ativos de reconciliação) são enviados apenas na 1ª página para economizar banda móvel.
 
 ---
 
@@ -173,7 +183,7 @@ Consulte `.env.example` para a lista completa. Principais variáveis:
 | **Empresas** | `GET/POST /empresas`, `POST /empresas/filial`, `GET/PATCH/DELETE /empresas/:id`, `GET /empresas/:id/configuracoes`, `GET /empresas/:id/dashboard`, `POST/DELETE /empresas/:id/foto` |
 | **Usuários** | `GET/POST /usuarios`, `GET/PATCH/DELETE /usuarios/:id`, `PATCH /usuarios/:id/status`, `POST/DELETE /usuarios/:id/foto` |
 | **Veículos** | `GET/POST /veiculos`, `GET/PATCH/DELETE /veiculos/:id`, `PATCH /veiculos/:id/status` |
-| **Viagens** | `GET/POST /viagens`, `GET/PATCH/DELETE /viagens/:id` |
+| **Viagens & GPS** | `GET/POST /viagens`, `GET/PATCH/DELETE /viagens/:id`, `POST /viagens/:id/pontos-gps`, `GET /viagens/:id/rastreamento` |
 | **Despesas** | `GET/POST /despesas`, `GET/PATCH/DELETE /despesas/:id`, `PATCH /despesas/:id/auditoria`, `PATCH /despesas/auditoria/lote`, `POST/DELETE /despesas/:id/foto` |
 | **Rotas & Metas** | `GET/POST /rotas-metas`, `GET /rotas-metas/presets`, `POST /rotas-metas/importar`, `POST /rotas-metas/importar-preset`, `GET/PATCH/DELETE /rotas-metas/:id` |
 | **Analytics & Relatórios** | `GET /analytics/dashboard`, `GET /analytics/media-ranking`, `GET /analytics/media-mensal`, `GET /relatorios/envelope` |

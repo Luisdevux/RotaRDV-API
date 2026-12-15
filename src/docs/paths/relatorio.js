@@ -6,7 +6,7 @@ const relatorioPaths = {
     "/relatorios/envelope": {
         get: {
             tags: ["Relatórios"],
-            summary: "Consolida o Relatório de Envelope de Abastecimentos (Frente) + Viagens Realizadas (Verso — Doc 38)",
+            summary: "Consolida o Relatório de Abastecimentos (Frente) + Viagens Realizadas (Verso)",
             description: "Agrega abastecimentos (separando combustível de Arla 32, preservando nº da nota e preço unitário com até 4 casas decimais) e expande múltiplos trechos/fretes realizados no ciclo ou período informado.",
             security: [{ bearerAuth: [] }],
             parameters: [
