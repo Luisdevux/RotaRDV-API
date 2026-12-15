@@ -14,6 +14,7 @@ import Viagem from '../../models/Viagem.js';
 import RotaMeta from '../../models/RotaMeta.js';
 import JornadaDiaria from '../../models/JornadaDiaria.js';
 import FechamentoRdv from '../../models/FechamentoRdv.js';
+import PontoGps from '../../models/PontoGps.js';
 import Despesa from '../../models/Despesa.js';
 import '../../models/DespesaAbastecimento.js';
 import '../../models/DespesaAlimentacao.js';
@@ -391,7 +392,7 @@ describe('Unitário: SyncService (Motor de Sincronização Offline-First)', () =
                 empresa_id: empresa._id,
                 origem_cidade: 'Nova Mutum',
                 origem_estado: 'MT',
-                unidade_produtora: 'FS Sorriso',
+                unidade_produtora: 'Usina Sorriso',
                 destino_cidade: 'Porto Velho',
                 destino_estado: 'RO',
                 regime_carga: 'C/C',
@@ -404,9 +405,9 @@ describe('Unitário: SyncService (Motor de Sincronização Offline-First)', () =
             const pushRes = await service.pushSync(motorista, [{
                 _id: viagemId,
                 veiculo_id: String(vReserva._id),
-                origem: { local_nome: 'Inpasa', cidade: 'Nova Mutum', estado: 'MT' },
-                ponto_intermediario: { nome: 'FS Sorriso', cidade: 'Sorriso', estado: 'MT' },
-                destino: { local_nome: 'Ipiranga PVH', cidade: 'Porto Velho', estado: 'RO' },
+                origem: { local_nome: 'Usina Nova Mutum', cidade: 'Nova Mutum', estado: 'MT' },
+                ponto_intermediario: { nome: 'Usina Sorriso', cidade: 'Sorriso', estado: 'MT' },
+                destino: { local_nome: 'Base Porto Velho', cidade: 'Porto Velho', estado: 'RO' },
                 regime_carga: 'C/C',
                 km_inicial: 306737,
                 data_inicio: '2026-02-01T08:00:00.000Z',
@@ -497,6 +498,81 @@ describe('Unitário: SyncService (Motor de Sincronização Offline-First)', () =
             expect(pushBloqueado.rejeitados[0].tipo).toBe('JORNADA');
 
             await Promise.all([Empresa.deleteMany({}), JornadaDiaria.deleteMany({}), FechamentoRdv.deleteMany({})]);
+        });
+
+        it('deve validar/bloquear chave_nfe duplicada (no mesmo lote e entre lotes), sincronizar pontos_gps e limpar GPS ao deletar viagem', async () => {
+            // Gera chave NFC-e 44 dígitos válida (Módulo 11)
+            const base43 = '1126121122233300018165001000382633112345678';
+            let soma = 0;
+            let peso = 2;
+            for (let i = 42; i >= 0; i -= 1) {
+                soma += Number(base43[i]) * peso;
+                peso = peso === 9 ? 2 : peso + 1;
+            }
+            const resto = soma % 11;
+            const dv = resto === 0 || resto === 1 ? 0 : 11 - resto;
+            const chaveValida = `${base43}${dv}`;
+
+            const empresa = await Empresa.create({
+                nome_empresa: 'Trans Chave GPS',
+                cnpj: cnpjUtil.generate(false),
+                email: `chave_gps_${Date.now()}@teste.com`,
+            });
+            const veiculo = await criarVeiculo({ empresa_id: empresa._id });
+            const motorista = await criarUsuario({ empresa_id: empresa._id, veiculo_id: veiculo._id });
+            const vId = crypto.randomUUID();
+            const d1Id = crypto.randomUUID();
+            const d2Id = crypto.randomUUID();
+
+            const pushRes = await service.pushSync(
+                motorista,
+                [viagemPayload(motorista._id, veiculo._id, { _id: vId })],
+                [
+                    despesaPayload('ALIMENTACAO', vId, {
+                        _id: d1Id,
+                        chave_nfe: chaveValida,
+                        origem_leitura: 'QR_CODE',
+                        localizacao: { latitude: -8.761, longitude: -63.903, precisao: 12 },
+                    }),
+                    // Segunda despesa no mesmo lote com a MESMA chave_nfe -> rejeitada!
+                    despesaPayload('ALIMENTACAO', vId, {
+                        _id: d2Id,
+                        chave_nfe: chaveValida,
+                        origem_leitura: 'OCR',
+                    }),
+                ],
+                [],
+                [
+                    {
+                        _id: crypto.randomUUID(),
+                        viagem_id: vId,
+                        latitude: -8.761,
+                        longitude: -63.903,
+                        precisao: 10,
+                        velocidade_kmh: 62,
+                        capturado_em: new Date().toISOString(),
+                    },
+                ]
+            );
+
+            expect(pushRes.despesasUpserted).toBe(1);
+            expect(pushRes.pontosGpsUpserted).toBe(1);
+            expect(pushRes.rejeitados).toHaveLength(1);
+            expect(pushRes.rejeitados[0].id).toBe(d2Id);
+            expect(pushRes.rejeitados[0].campo).toBe('chave_nfe');
+
+            const dSalva = await Despesa.collection.findOne({ _id: d1Id });
+            expect(dSalva.chave_nfe).toBe(chaveValida);
+            expect(dSalva.numero_nota).toBe('382633');
+            expect(dSalva.cnpj_fornecedor).toBe('11222333000181');
+            expect(dSalva.origem_leitura).toBe('QR_CODE');
+            expect(dSalva.localizacao.latitude).toBe(-8.761);
+
+            // Deletar viagem via sync deve remover também os pontos GPS órfãos
+            await service.pushSync(motorista, [{ _id: vId, is_deleted: true }], []);
+            expect(await PontoGps.countDocuments({ viagem_id: vId })).toBe(0);
+
+            await Promise.all([Empresa.deleteMany({}), PontoGps.deleteMany({})]);
         });
     });
 });

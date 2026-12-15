@@ -49,7 +49,7 @@ afterAll(async () => {
 });
 
 describe('MediaMetaService (src/test/services/MediaMetaService)', () => {
-    it('deve calcular fórmulas exatas do MEDIA.pdf sem erros de divisão por zero', () => {
+    it('deve calcular fórmulas de eficiência e economia de combustível sem erros de divisão por zero', () => {
         const econ = MediaMetaService.calcularPerformance({
             kmRodado: 1000,
             litrosCombustivel: 500,
@@ -140,7 +140,7 @@ describe('MediaMetaService (src/test/services/MediaMetaService)', () => {
             veiculo: { configuracao_eixos: '7_EIXOS' },
             viagem: {
                 origem: { cidade: 'Porto Velho', estado: 'RO' },
-                ponto_intermediario: { nome: 'FS Sorriso' },
+                ponto_intermediario: { nome: 'Usina Sorriso' },
                 destino: { cidade: 'Porto Velho', estado: 'RO' },
                 regime_carga: 'V/C',
             },

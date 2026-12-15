@@ -190,7 +190,7 @@ describe('Rotas de Empresas (empresaRoutes)', () => {
             const res = await request(app)
                 .post('/empresas/filial')
                 .send({
-                    nome_empresa: 'Transportadora Batista - Filial Porto Velho',
+                    nome_empresa: 'Transportadora Exemplo - Filial Porto Velho',
                     cnpj: cnpjFilial,
                     email: emailFilial,
                     telefone: '6932221100',
@@ -201,7 +201,7 @@ describe('Rotas de Empresas (empresaRoutes)', () => {
                 });
 
             expect(res.status).toBe(201);
-            expect(res.body.data.nome_empresa).toBe('Transportadora Batista - Filial Porto Velho');
+            expect(res.body.data.nome_empresa).toBe('Transportadora Exemplo - Filial Porto Velho');
             expect(String(res.body.data.admin_id)).toBe(String(adminMaster._id));
             expect(String(res.body.data.matriz_id)).toBe(String(matriz._id));
 
@@ -233,14 +233,14 @@ describe('Rotas de Empresas (empresaRoutes)', () => {
                 .post('/empresas/filial')
                 .send({
                     matriz_id: String(matriz._id),
-                    nome_empresa: 'Transportadora Batista - Filial Vilhena',
+                    nome_empresa: 'Transportadora Exemplo - Filial Vilhena',
                     cnpj: cnpjFilial,
                     email: emailFilial,
                     telefone: '6933221100'
                 });
 
             expect(res.status).toBe(201);
-            expect(res.body.data.nome_empresa).toBe('Transportadora Batista - Filial Vilhena');
+            expect(res.body.data.nome_empresa).toBe('Transportadora Exemplo - Filial Vilhena');
             expect(String(res.body.data.matriz_id)).toBe(String(matriz._id));
             expect(String(res.body.data.admin_id)).toBe(String(adminMaster._id));
 

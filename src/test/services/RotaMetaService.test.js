@@ -73,7 +73,7 @@ describe('RotaMetaService (src/test/services/RotaMetaService)', () => {
         });
         expect(resImport.importadas).toBeGreaterThanOrEqual(10);
 
-        const logs = await AuditLog.find({ acao: 'ROTAS_METAS_IMPORTADAS' }).lean();
+        const logs = await AuditLog.find({ acao: 'ROTAS_METAS_IMPORTADAS', empresa_id: empresa._id }).lean();
         expect(logs).toHaveLength(1);
 
         const criada = await service.criar(
@@ -81,7 +81,7 @@ describe('RotaMetaService (src/test/services/RotaMetaService)', () => {
                 empresa_id: String(empresa._id),
                 origem_cidade: 'Porto Velho',
                 origem_estado: 'RO',
-                unidade_produtora: 'Inpasa Sinop',
+                unidade_produtora: 'Usina Sinop',
                 destino_cidade: 'Vilhena',
                 destino_estado: 'RO',
                 regime_carga: 'C/C',

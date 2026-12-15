@@ -80,8 +80,8 @@ describe('RelatorioEnvelopeService (src/test/services/RelatorioEnvelopeService)'
             veiculo_id: veiculo._id,
             usuario_snapshot: { nome: motorista.nome, email: motorista.email },
             veiculo_snapshot: { placa: veiculo.placa, modelo: veiculo.modelo, numero_frota: '18' },
-            origem: { local_nome: 'Inpasa', cidade: 'Nova Mutum', estado: 'MT' },
-            destino: { local_nome: 'Ipiranga PVH', cidade: 'Porto Velho', estado: 'RO' },
+            origem: { local_nome: 'Usina Nova Mutum', cidade: 'Nova Mutum', estado: 'MT' },
+            destino: { local_nome: 'Base Porto Velho', cidade: 'Porto Velho', estado: 'RO' },
             local_km_anterior: 'C. do Jamari',
             km_inicial: 306737,
             data_inicio: new Date('2026-02-01T08:00:00Z'),
@@ -90,10 +90,10 @@ describe('RelatorioEnvelopeService (src/test/services/RelatorioEnvelopeService)'
                 {
                     _id: crypto.randomUUID(),
                     data: new Date('2026-02-01T08:00:00Z'),
-                    origem_nome: 'Inpasa',
+                    origem_nome: 'Usina Nova Mutum',
                     origem_cidade: 'N. Mutum',
                     origem_estado: 'MT',
-                    destino_nome: 'Ipiranga PVH',
+                    destino_nome: 'Base Porto Velho',
                     destino_cidade: 'PVH',
                     destino_estado: 'RO',
                     capacidade_utilizada: 63000,
@@ -102,7 +102,7 @@ describe('RelatorioEnvelopeService (src/test/services/RelatorioEnvelopeService)'
                 {
                     _id: crypto.randomUUID(),
                     data: new Date('2026-02-15T08:00:00Z'),
-                    origem_nome: 'Ipiranga',
+                    origem_nome: 'Base Porto Velho',
                     origem_cidade: 'VHA',
                     origem_estado: 'RO',
                     destino_nome: 'M1 Posto',
@@ -152,7 +152,7 @@ describe('RelatorioEnvelopeService (src/test/services/RelatorioEnvelopeService)'
         expect(envelope.frente_abastecimentos[0].numero_nota).toBe('829119');
         expect(envelope.frente_abastecimentos[0].valor_litro).toBe(6.3899);
         expect(envelope.verso_viagens_realizadas).toHaveLength(2);
-        expect(envelope.verso_viagens_realizadas[1].origem).toContain('Ipiranga');
+        expect(envelope.verso_viagens_realizadas[1].origem).toContain('Base Porto Velho');
         expect(envelope.verso_viagens_realizadas[1].destino).toContain('M1 Posto');
         expect(envelope.totais.total_litros_combustivel).toBe(23.01);
         expect(envelope.totais.total_litros_arla).toBe(30);

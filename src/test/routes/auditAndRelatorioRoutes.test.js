@@ -156,7 +156,7 @@ describe('Rotas de Auditoria, Relatório Envelope, Configurações e Auditoria d
         const logsInvalid = await request(app).get('/audit-logs').query({ ator_id: 'invalido' });
         expect(logsInvalid.status).toBe(400);
 
-        // Relatório Envelope Doc 38
+        // Relatório Consolidado Frente/Verso
         const envRes = await request(app)
             .get('/relatorios/envelope')
             .query({ data_inicio: '2026-04-01', data_fim: '2026-04-30' });
