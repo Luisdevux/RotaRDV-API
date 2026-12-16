@@ -1,12 +1,12 @@
 ﻿// src/utils/presets/rotasMetasPresets.js
-// Preset OPCIONAL de rotas e metas para operaÃ§Ã£o de transporte rodoviÃ¡rio de combustÃ­veis (RegiÃ£o Norte / Centro-Oeste).
-// Nunca Ã© carregado automaticamente nem embutido na lÃ³gica de negÃ³cio â€” sÃ³ Ã© utilizado mediante importaÃ§Ã£o explÃ­cita pelo administrador.
+// Preset OPCIONAL de rotas e metas para operação de transporte rodoviário de combustíveis (Região Norte / Centro-Oeste).
+// Nunca é carregado automaticamente nem embutido na lógica de negócio — só é utilizado mediante importação explícita pelo administrador.
 
 const PRESETS_ROTAS_METAS = {
     combustiveis_norte_co: {
         codigo: 'combustiveis_norte_co',
-        nome: 'CombustÃ­veis â€” Corredor RO / MT / MS (7 e 9 Eixos)',
-        descricao: 'Tabela de referÃªncia com rotas intermunicipais, usinas (UPs) e metas esperadas por configuraÃ§Ã£o de eixos (7 e 9 eixos) e regime de carga (C/C, V/C, V/V, CITY).',
+        nome: 'Combustíveis — Corredor RO / MT / MS (7 e 9 Eixos)',
+        descricao: 'Tabela de referência com rotas intermunicipais, usinas (UPs) e metas esperadas por configuração de eixos (7 e 9 eixos) e regime de carga (C/C, V/C, V/V, CITY).',
         versao_tabela: 'Preset v1.0',
         rotas: [
             {
@@ -67,7 +67,7 @@ const PRESETS_ROTAS_METAS = {
                 origem_cidade: 'Porto Velho',
                 origem_estado: 'RO',
                 unidade_produtora: '',
-                destino_cidade: 'Ji-ParanÃ¡',
+                destino_cidade: 'Ji-Paraná',
                 destino_estado: 'RO',
                 regime_carga: 'V/C',
                 km_padrao: 375,
@@ -119,7 +119,7 @@ const PRESETS_ROTAS_METAS = {
                 origem_cidade: 'Vilhena',
                 origem_estado: 'RO',
                 unidade_produtora: '',
-                destino_cidade: 'CuiabÃ¡',
+                destino_cidade: 'Cuiabá',
                 destino_estado: 'MT',
                 regime_carga: 'V/C',
                 km_padrao: 740,
@@ -129,10 +129,10 @@ const PRESETS_ROTAS_METAS = {
                 ],
             },
             {
-                origem_cidade: 'CuiabÃ¡',
+                origem_cidade: 'Cuiabá',
                 origem_estado: 'MT',
                 unidade_produtora: '',
-                destino_cidade: 'RondonÃ³polis',
+                destino_cidade: 'Rondonópolis',
                 destino_estado: 'MT',
                 regime_carga: 'V/C',
                 km_padrao: 215,
@@ -142,10 +142,10 @@ const PRESETS_ROTAS_METAS = {
                 ],
             },
             {
-                origem_cidade: 'RondonÃ³polis',
+                origem_cidade: 'Rondonópolis',
                 origem_estado: 'MT',
                 unidade_produtora: 'Usina Dourados',
-                destino_cidade: 'CuiabÃ¡',
+                destino_cidade: 'Cuiabá',
                 destino_estado: 'MT',
                 regime_carga: 'C/C',
                 km_padrao: 1320,
@@ -157,7 +157,7 @@ const PRESETS_ROTAS_METAS = {
             {
                 origem_cidade: 'Vilhena',
                 origem_estado: 'RO',
-                origem_local: 'Base DistribuiÃ§Ã£o',
+                origem_local: 'Base Distribuição',
                 unidade_produtora: '',
                 destino_cidade: 'Vilhena',
                 destino_estado: 'RO',
